@@ -1,0 +1,234 @@
+//! The RDN 0.11.0 conformance vectors (spec Section 11.3), replayed in-process.
+//! CI also runs them through the `rdn-conformance` runner and `rdn-adapter`.
+
+mod support;
+
+use randsum::random::Replay;
+use randsum::{Roll, Value};
+use serde_json::Value as Json;
+
+/// The roll fields, joined in this order, form one queue (11.3).
+const FURTHER: [&str; 5] = [
+    "rerollRolls",
+    "explodeRolls",
+    "compoundRolls",
+    "penetrateRolls",
+    "sequenceRolls",
+];
+
+fn file() -> Json {
+    serde_json::from_str(include_str!("../spec/vectors/v0.11.0.json"))
+        .expect("the vectors file is JSON")
+}
+
+fn queue(vector: &Json) -> Vec<i64> {
+    std::iter::once("seedRolls")
+        .chain(FURTHER)
+        .filter_map(|field| vector.get(field).and_then(Json::as_array))
+        .flatten()
+        .map(|v| v.as_i64().expect("an integer roll"))
+        .collect()
+}
+
+fn json_pool(pool: &[Value]) -> Json {
+    Json::Array(
+        pool.iter()
+            .map(|v| match v {
+                Value::Int(n) => Json::from(*n),
+                Value::Text(t) => Json::from(t.as_str()),
+            })
+            .collect(),
+    )
+}
+
+/// One evaluation's pools, joined in written order, and its total.
+fn evaluations(roll: &Roll) -> Vec<(Json, Json)> {
+    roll.evaluations
+        .iter()
+        .map(|e| {
+            let pool: Vec<Value> = e.expressions.iter().flat_map(|x| x.pool.clone()).collect();
+            (json_pool(&pool), e.total.map_or(Json::Null, Json::from))
+        })
+        .collect()
+}
+
+/// Why `vector` fails, or `None` when it passes.
+fn judge(vector: &Json) -> Option<String> {
+    let notation = vector["notation"].as_str().unwrap();
+    let mut source = Replay::new(queue(vector));
+    let result = randsum::roll_with(notation, &mut source);
+    if vector.get("expectedError").is_some() {
+        return result
+            .ok()
+            .map(|r| format!("expected an error, rolled {r:?}"));
+    }
+    let roll = match result {
+        Ok(r) => r,
+        Err(e) => return Some(format!("signalled {e}")),
+    };
+    let got = evaluations(&roll);
+    let expected: Vec<(Json, Json)> = match vector.get("expectedResults") {
+        Some(results) => results
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["pool"].clone(), r["total"].clone()))
+            .collect(),
+        None => vec![(
+            vector["expectedPool"].clone(),
+            vector["expectedTotal"].clone(),
+        )],
+    };
+    (got != expected).then(|| format!("expected {expected:?}, got {got:?}"))
+}
+
+/// [11.3#1] [11.3#4] [11.3#5] [1.3#6] The vectors file is JSON, and each vector has an id, a notation and a category.
+#[test]
+fn the_vectors_file_holds_numbered_vectors() {
+    let file = file();
+    assert_eq!(file["specVersion"], "0.11.0");
+    for v in file["vectors"].as_array().unwrap() {
+        assert!(
+            v["id"].is_u64() && v["notation"].is_string() && v["category"].is_string(),
+            "{v}"
+        );
+        assert!(
+            v["section"].is_string() && v["conformanceLevel"].is_u64(),
+            "{v}"
+        );
+    }
+}
+
+/// [11.3#25] [10.6#1] [11.3#29] [11.3#30] [9.5#1] Every vector passes when its rolls are replayed.
+#[test]
+fn every_vector_passes() {
+    let failures: Vec<String> = file()["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| {
+            judge(v).map(|why| format!("vector {} `{}`: {why}", v["id"], v["notation"]))
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} vectors fail:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// [11.3#23] [10#2] [10.6#1] [10.6#5] [10.6#2] [10.6#7] [10.6#4] [10.6#6] Each level's vectors pass, so the crate claims Level 4.
+#[test]
+fn every_level_is_reached() {
+    let file = file();
+    let vectors = file["vectors"].as_array().unwrap();
+    let levels = file["conformanceLevels"].as_object().unwrap();
+    for (level, ids) in levels {
+        for id in ids.as_array().unwrap() {
+            let v = vectors
+                .iter()
+                .find(|v| v["id"] == *id)
+                .expect("a listed vector exists");
+            assert_eq!(judge(v), None, "level {level} vector {id}");
+        }
+    }
+    assert_eq!(randsum::CONFORMANCE, "RDN 0.11.0 Level 4 (Full) conformant");
+}
+
+/// [11.3#6] [11.3#7] Seed values feed the die expressions in written order, and the pools join in that order.
+#[test]
+fn seeds_feed_the_die_expressions_in_order() {
+    let out = support::rolled("2d6+1d8", &[3, 4, 8]);
+    assert_eq!(
+        out.pools,
+        vec![vec![Value::Int(3), Value::Int(4)], vec![Value::Int(8)]]
+    );
+    assert_eq!(out.total, Some(15));
+}
+
+/// [11.3#8] On a Custom Faces die a value is the 1-based position of a face.
+#[test]
+fn custom_faces_replay_by_position() {
+    let out = support::rolled("2d{fire,ice,lightning}", &[2, 1]);
+    assert_eq!(
+        out.pools[0],
+        vec![Value::Text("ice".into()), Value::Text("fire".into())]
+    );
+    assert_eq!(support::pool("d{5,7,9}", &[3]), [9]);
+}
+
+/// [11.3#9] [11.3#10] [11.3#11] [11.3#12] [11.3#13] The further rolls are one queue, drawn in turn whatever their field.
+#[test]
+fn further_rolls_are_one_queue() {
+    // Vector 55: a reroll value listed in explodeRolls is drawn after the explosion.
+    assert_eq!(
+        support::pool("4d6!R{1}", &[1, 3, 6, 2, 5, 4]),
+        [4, 3, 6, 2, 5]
+    );
+    // A sequence roll is the value its sequence die shows: the d4 of vector 39.
+    assert_eq!(support::pool("3d6!s{4,6,8}", &[6, 2, 5, 3]), [6, 2, 5, 3]);
+    // Unique draws rerolls, and Wild Die its compounding rolls, from the same queue.
+    assert_eq!(support::pool("3d6U", &[3, 3, 5, 4]), [3, 4, 5]);
+    assert_eq!(support::pool("3d6W", &[3, 4, 6, 6, 2]), [3, 4, 14]);
+}
+
+/// [11.3#15] [11.3#16] [11.3#17] [11.3#18] [11.3#19] [11.3#20] [11.3#21] [11.3#22] The vector fields this suite reads.
+#[test]
+fn vector_fields() {
+    let file = file();
+    let vectors = file["vectors"].as_array().unwrap();
+    let by_id = |id: u64| vectors.iter().find(|v| v["id"] == id).unwrap();
+    assert_eq!(by_id(31)["expectedTotal"], Json::Null);
+    assert!(by_id(106)["expectedResults"].is_array() && by_id(106).get("expectedPool").is_none());
+    assert_eq!(by_id(28)["expectedError"], true);
+    assert!(
+        by_id(28)["errorDescription"].is_string() || by_id(28).get("errorDescription").is_none()
+    );
+    assert!(by_id(55)["note"].is_string());
+    assert_eq!(by_id(33)["unseeded"]["distinct"], true);
+    // Each evaluation of a repeat takes the next seed values.
+    let out = randsum::roll_with("2d6+3x3", &mut Replay::new(vec![1, 2, 3, 4, 5, 6])).unwrap();
+    let totals: Vec<_> = out.evaluations.iter().map(|e| e.total).collect();
+    assert_eq!(totals, [Some(6), Some(10), Some(14)]);
+}
+
+/// [11.3#26] [11.3#27] [11.3#28] Draw dice and string faces also pass unseeded: the right size, faces and distinctness.
+#[test]
+fn unseeded_vectors_pass_at_random() {
+    for _ in 0..200 {
+        let out = support::rolled_at_random("3DD6");
+        let mut pool = out.pool.clone();
+        assert!(pool.iter().all(|v| (1..=6).contains(v)));
+        pool.dedup();
+        pool.sort_unstable();
+        pool.dedup();
+        assert_eq!(pool.len(), 3);
+        assert_eq!(support::rolled_at_random("3DD6L").pool.len(), 2);
+        let faces = support::rolled_at_random("2d{fire,ice,lightning}");
+        assert_eq!(faces.total, None);
+        assert_eq!(faces.pools[0].len(), 2);
+    }
+}
+
+/// [11.3#3] [11.3#24] The vectors file is the one served for this version, with its schema beside it.
+#[test]
+fn the_vectors_file_is_the_served_one() {
+    let file = file();
+    assert_eq!(
+        file["$id"],
+        "https://notation.randsum.dev/conformance/v0.11.0.json"
+    );
+    assert_eq!(
+        file["$schema"],
+        "https://notation.randsum.dev/conformance/conformance.schema.json"
+    );
+    let appendix = support::spec().split("## Appendix G").nth(1).unwrap();
+    for v in file["vectors"].as_array().unwrap() {
+        assert!(
+            appendix.contains(&format!("| {} ", v["id"])),
+            "vector {} is in Appendix G",
+            v["id"]
+        );
+    }
+}
