@@ -1,0 +1,136 @@
+//! An adapter for the `rdn-conformance` runner (spec Section 11.3.1).
+//!
+//! ```sh
+//! cargo build --release --features adapter
+//! npx @randsum/notation-spec --level 4 -- target/release/rdn-adapter
+//! ```
+//!
+//! It reads one JSON request per line and answers each with one JSON line:
+//! the pool and total, each evaluation of a repeat, or an error. The request's
+//! roll fields, joined in order, are replayed as the die values; a request
+//! with `"random": true` is rolled with the crate's random source instead.
+
+use std::io::{self, BufRead, Write};
+
+use randsum::random::{Replay, SystemRandom};
+use randsum::{Roll, Value};
+use serde_json::{Map, Value as Json, json};
+
+/// The roll fields, in the order they join into one queue.
+const FIELDS: [&str; 6] = [
+    "seedRolls",
+    "rerollRolls",
+    "explodeRolls",
+    "compoundRolls",
+    "penetrateRolls",
+    "sequenceRolls",
+];
+
+fn queue(request: &Json) -> Vec<i64> {
+    FIELDS
+        .iter()
+        .filter_map(|f| request.get(*f).and_then(Json::as_array))
+        .flatten()
+        .filter_map(|v| match v {
+            // A [value, sides] pair carries the die size for adapters that need it.
+            Json::Array(pair) => pair.first().and_then(Json::as_i64),
+            other => other.as_i64(),
+        })
+        .collect()
+}
+
+fn pool(values: impl Iterator<Item = Value>) -> Json {
+    Json::Array(
+        values
+            .map(|v| match v {
+                Value::Int(n) => json!(n),
+                Value::Text(t) => json!(t),
+            })
+            .collect(),
+    )
+}
+
+fn answer(roll: &Roll, repeated: bool, out: &mut Map<String, Json>) {
+    let evaluation = |e: &randsum::Evaluation| {
+        json!({
+            "pool": pool(e.expressions.iter().flat_map(|x| x.pool.clone())),
+            "total": e.total,
+        })
+    };
+    if repeated {
+        out.insert(
+            "results".into(),
+            roll.evaluations.iter().map(evaluation).collect(),
+        );
+    } else if let Some(Json::Object(one)) = roll.evaluations.first().map(evaluation) {
+        out.extend(one);
+    }
+}
+
+fn respond(request: &Json) -> Json {
+    let mut out = Map::new();
+    out.insert(
+        "id".into(),
+        request.get("id").cloned().unwrap_or(Json::Null),
+    );
+    let Some(notation) = request.get("notation").and_then(Json::as_str) else {
+        out.insert("error".into(), json!("the request has no notation"));
+        return Json::Object(out);
+    };
+    let parsed = match randsum::parse(notation) {
+        Ok(p) => p,
+        Err(e) => {
+            out.insert("error".into(), json!(e.message()));
+            out.insert("draws".into(), json!(0));
+            return Json::Object(out);
+        }
+    };
+    let repeated = !parsed.repeats.is_empty();
+    let limits = randsum::Limits::default();
+    let random = request.get("random").and_then(Json::as_bool) == Some(true);
+    let (result, draws) = if random {
+        (parsed.roll_with(&mut SystemRandom::new(), limits), None)
+    } else {
+        let mut replay = Replay::new(queue(request));
+        let result = parsed.roll_with(&mut replay, limits);
+        (result, Some(replay.calls()))
+    };
+    match result {
+        Ok(roll) => {
+            answer(&roll, repeated, &mut out);
+            if random {
+                out.insert("seeded".into(), json!(false));
+            }
+        }
+        Err(e) => {
+            out.insert("error".into(), json!(e.message()));
+        }
+    }
+    if let Some(n) = draws {
+        out.insert("draws".into(), json!(n));
+    }
+    Json::Object(out)
+}
+
+fn main() -> io::Result<()> {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let response = match serde_json::from_str::<Json>(&line) {
+            Ok(request) => respond(&request),
+            Err(e) => json!({ "id": null, "error": format!("the request is not JSON: {e}") }),
+        };
+        // U+2028 and U+2029 end a line for some readers, so they go out escaped (11.3.1).
+        let text = response
+            .to_string()
+            .replace('\u{2028}', "\\u2028")
+            .replace('\u{2029}', "\\u2029");
+        writeln!(stdout, "{text}")?;
+        stdout.flush()?;
+    }
+    Ok(())
+}
