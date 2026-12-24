@@ -1348,7 +1348,8 @@ fn exact_face(die: &Die, c: Condition) -> Result<(), Error> {
     Ok(())
 }
 
-/// The rules of a pool group (Section 8.10, P5, P8).
+/// The rules of a pool group (Section 8.10, P5, P8). Its members are its dice for
+/// Keep and Drop, so the die-expression rules of Sections 6.5.4 and 6.9 apply to them.
 fn check_group(g: &PoolGroup) -> Result<(), Error> {
     let members = g.members.len() as u64;
     let counts = g
@@ -1359,13 +1360,48 @@ fn check_group(g: &PoolGroup) -> Result<(), Error> {
     if counts > 1 {
         return Err(Error::invalid("a pool group takes one Count"));
     }
-    for m in &g.modifiers {
-        if let Modifier::Keep(n) | Modifier::KeepLowest(n) = m {
-            if *n == 0 || *n > members {
-                return Err(Error::invalid(format!(
-                    "Keep {n} of a pool group of {members}: keep at least 1 and at most its members"
-                )));
-            }
+    let keeps: Vec<(usize, u64)> = g
+        .modifiers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| match m {
+            Modifier::Keep(n) | Modifier::KeepLowest(n) => Some((i, *n)),
+            _ => None,
+        })
+        .collect();
+    if keeps.len() > 1 {
+        return Err(Error::invalid(
+            "a pool group takes one Keep: Keep highest and Keep lowest cannot be combined",
+        ));
+    }
+    let positional = |m: &Modifier| match m {
+        Modifier::DropLowest(n) | Modifier::DropHighest(n) => Some(*n),
+        _ => None,
+    };
+    let dropped = g
+        .modifiers
+        .iter()
+        .filter_map(positional)
+        .fold(0u64, u64::saturating_add);
+    if dropped >= members {
+        return Err(Error::invalid(format!(
+            "dropping {dropped} of a pool group of {members} leaves none"
+        )));
+    }
+    if let Some(&(at, n)) = keeps.first() {
+        if n == 0 || n > members {
+            return Err(Error::invalid(format!(
+                "Keep {n} of a pool group of {members}: keep at least 1 and at most its members"
+            )));
+        }
+        let after = g.modifiers[at + 1..]
+            .iter()
+            .filter_map(positional)
+            .fold(0u64, u64::saturating_add);
+        if after >= n {
+            return Err(Error::invalid(format!(
+                "dropping {after} of the {n} kept members leaves none"
+            )));
         }
     }
     Ok(())

@@ -276,28 +276,31 @@ fn invalid_notation_rolls_nothing() {
     }
 }
 
-/// Readings this crate takes where the specification leaves room, each raised on the
-/// spec repository; the TypeScript roller differs on those marked.
+/// Readings this crate takes where the specification leaves room. The TypeScript
+/// roller (RANDSUM/randsum main) reads each the same way.
 #[test]
 fn readings_where_the_spec_leaves_room() {
     // `x` and digits before `)` or `}` is followed by more notation, so it explodes
-    // (Section 8.8, P9); the TypeScript roller rejects it.
+    // (Section 8.8, P9).
     assert_eq!(rolled("(2d20x6)", &[6, 2, 3]).pool, [6, 2, 3]);
     assert_eq!(rolled("{2d20x6}", &[6, 2, 3]).total, Some(11));
-    // An exact `x` face is checked against 1 to S only on dice numbered 1 to S (8.9).
+    // An exact `x` face is checked against 1 to S only on dice numbered 1 to S (8.9),
+    // as the TypeScript roller also rules.
     accepted("4dFx2=1");
     accepted("3dcx1");
     // `min` and `max` make one Cap, so nothing of the pool phase may split them (6.9),
     // as the TypeScript roller also rules.
     rejected("1d6min2R{1}max5");
     accepted("1d6min2max5R{1}");
-    // A pool group may take Keep and Keep lowest in turn: Section 8.10 lists both,
-    // and the die-expression rule of 6.9 does not reach groups.
-    assert_eq!(rolled("{1d6,1d6,1d6}K2kl", &[1, 5, 3]).total, Some(3));
-    // Keep Middle and Keep with another modifier between them: no rule forbids it;
-    // the TypeScript roller rejects it.
+    // A pool group's members are its dice for Keep and Drop, so the die-expression
+    // rules reach it (6.5.4, 6.9), as the TypeScript roller also rules.
+    rejected("{1d6,1d6,1d6}K2kl");
+    rejected("{1d6,1d6}KK");
+    rejected("{2d6}L");
+    rejected("{1d6,1d8}L2");
+    assert_eq!(rolled("{1d6,1d6,1d6}LH", &[1, 5, 3]).total, Some(3));
+    // Keep Middle and Keep with another modifier between them: no rule forbids it.
     accepted("4d10KM!{>5}K2");
-    // Margin Below is a Scale modifier, which a geometric die takes (4.3); the
-    // TypeScript roller rejects it.
+    // Margin Below is a Scale modifier, which a geometric die takes (4.3).
     assert_eq!(rolled("2g6ms{<10}", &[3, 4]).total, Some(3));
 }
