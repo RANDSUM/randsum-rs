@@ -6,8 +6,8 @@
 #   scripts/sync-spec.sh 0.6.0      # another package version
 set -euo pipefail
 
-package="${1:-0.5.0}"
-version="0.11.0"
+package="${1:-0.7.0}"
+version="0.12.0"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

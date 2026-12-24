@@ -92,6 +92,19 @@ pub enum BinaryOp {
     Remainder,
 }
 
+impl BinaryOp {
+    /// The operator as notation writes it.
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            BinaryOp::Add => "+",
+            BinaryOp::Subtract => "-",
+            BinaryOp::Multiply => "*",
+            BinaryOp::Divide => "//",
+            BinaryOp::Remainder => "%",
+        }
+    }
+}
+
 /// `{a,b,...}` and the modifiers after its closing brace (Section 8.10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PoolGroup {
