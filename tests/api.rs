@@ -58,7 +58,7 @@ fn canonical_form() {
         ("z6", "1z6"),
         ("4d6L!", "4d6L!"),
         ("4d6!L", "4d6!L"),
-        ("2D6+3[fire]", "2d6+3[fire]"),
+        ("2D6+3[fire]", "2d6[fire]+3"),
         ("4d6dh", "4d6H"),
         ("1d20r<3", "1d20ro{<3}"),
         ("5d10x10cs>=8", "5d10!{10}#{>=8}"),
@@ -68,6 +68,15 @@ fn canonical_form() {
         ("d{fire, ice}", "1d{fire,ice}"),
         ("4d6Lx2x3", "4d6Lx2x3"),
         ("-1d6+2-1d4", "-1d6+2-1d4"),
+        ("( 1d8 + 4 ) * 2", "(1d8+4)*2"),
+        ("2d6+3**2+1", "2d6+3**2+1"),
+        ("{4d6, 3d8}kh", "{4d6,3d8}K"),
+        ("3d6sf<3", "3d6sf{<3}"),
+        ("4d6df", "4d6df{1}"),
+        ("1d20ms<=15", "1d20ms{<15}"),
+        ("6d10xo", "6d10!o"),
+        ("6d10x5=10", "6d10!5{=10}"),
+        ("4dcc", "4dc#{=1}"),
     ] {
         let parsed = accepted(input);
         assert_eq!(parsed.to_string(), canonical, "{input}");
@@ -110,7 +119,7 @@ fn errors_are_results() {
     assert_eq!(err.kind(), ErrorKind::Source);
 }
 
-/// [13.4#1] [13.4#2] [13.4#3] [13.4#4] [4.1#6] [4.2#6] Faces are drawn uniformly, with no remainder bias.
+/// [13.4#1] [13.4#2] [13.4#3] [13.4#4] [4.1#6] [4.2#6] [4.1#3] [4.2#3] [4.2#7] Faces are drawn uniformly, with no remainder bias.
 #[test]
 fn the_random_source_is_uniform() {
     let mut rng = SystemRandom::seeded(7);
@@ -188,7 +197,7 @@ fn the_caller_chooses_the_source() {
     assert!(docs.contains("not cryptographically secure"));
 }
 
-/// [13.1#1] [13.1#2] [13.1#3] [13.1#4] A short notation can ask for billions of rolls; it is refused before rolling.
+/// [13.1#1] [13.1#2] [13.1#3] [13.1#4] [13.6#2] A short notation can ask for billions of rolls; it is refused before rolling.
 #[test]
 fn resource_exhaustion() {
     rejected("10000d1000000!x1000");
@@ -196,16 +205,19 @@ fn resource_exhaustion() {
     rejected(&format!("1d6{}", "+1".repeat(600)));
 }
 
-/// [13.2#1] [13.2#2] [13.2#3] [9.4#8] [9.4#9] [9.5#3] Integers that would overflow are an error, never a wrapped value.
+/// [13.2#2] [13.2#3] [9.4#8] [9.4#9] Integers that would overflow are an error, never a wrapped value.
 #[test]
 fn overflow_is_an_error() {
     rejected("1d6+99999999999999999999");
-    assert_eq!(support::roll_error("1d6*9223372036854775807", &[6]).kind(), ErrorKind::Evaluation);
+    assert_eq!(
+        support::roll_error("1d6*9223372036854775807", &[6]).kind(),
+        ErrorKind::Evaluation
+    );
     let err = support::roll_error("1d1000000!!**9223372036854775807", &[1_000_000, 1]);
     assert_eq!(err.kind(), ErrorKind::Evaluation);
 }
 
-/// [13.3#1] [13.3#2] [13.3#3] [13.3#4] [13.3#5] [13.3#6] [13.3#7] [13.3#8] [13.3#9] [13.3#10] [13.3#11] [13.3#12]
+/// [8#11] [13.3#1] [13.3#2] [13.3#3] [13.3#4] [13.3#5] [13.3#6] [13.3#7] [13.3#8] [13.3#9] [13.3#10] [13.3#11] [13.3#12]
 /// Annotation and face text come back as data, never interpreted; bidirectional format characters are allowed.
 #[test]
 fn untrusted_text_is_returned_as_data() {
@@ -219,4 +231,73 @@ fn untrusted_text_is_returned_as_data() {
     accepted("1d6[\u{202e}gnihton\u{202c}]");
     accepted("d{\u{2067}a\u{2069},b}");
     rejected("1d6[a\u{0007}b]");
+}
+
+/// [4.2#12] What a modifier does to string faces is implementation-defined: this crate takes none.
+#[test]
+fn string_faces_take_no_modifier() {
+    accepted("2d{fire,ice}");
+    accepted("2d{fire,ice}[element]");
+    rejected("2d{fire,ice}L");
+    rejected("2d{fire,ice}U");
+}
+
+/// [6.3#8] [8.7#10] Notation is the one input: there is no options object, and several independent
+/// rolls are several calls, never a comma-separated string.
+#[test]
+fn notation_is_the_only_input() {
+    rejected("1d20+5, 2d6");
+    assert_eq!(rolled("1d20+5", &[10]).total, Some(15));
+    assert_eq!(rolled("2d6", &[3, 4]).total, Some(7));
+}
+
+/// [6.8.3#13] A repeated notation has one result per evaluation and no combined total.
+#[test]
+fn a_repeat_has_no_combined_total() {
+    let roll = randsum::roll_with("1d6x3", &mut Replay::new(vec![1, 2, 3])).unwrap();
+    assert_eq!(roll.evaluations.len(), 3);
+    assert_eq!(roll.total(), None);
+    let totals: Vec<_> = roll.evaluations.iter().map(|e| e.total).collect();
+    assert_eq!(totals, [Some(1), Some(2), Some(3)]);
+}
+
+/// [9.5#2] Invalid notation is rejected before any die is rolled.
+#[test]
+fn invalid_notation_rolls_nothing() {
+    for notation in ["4d6L!+2L", "(1d6+2", "{1d6,1d8}!", "4d6sf{<3}#{>4}", "2*3"] {
+        let mut source = Replay::new(Vec::new());
+        let err = randsum::roll_with(notation, &mut source).unwrap_err();
+        assert_ne!(
+            err.kind(),
+            ErrorKind::Source,
+            "{notation} rolled before rejecting"
+        );
+        assert_eq!(source.calls(), 0, "{notation}");
+    }
+}
+
+/// Readings this crate takes where the specification leaves room, each raised on the
+/// spec repository; the TypeScript roller differs on those marked.
+#[test]
+fn readings_where_the_spec_leaves_room() {
+    // `x` and digits before `)` or `}` is followed by more notation, so it explodes
+    // (Section 8.8, P9); the TypeScript roller rejects it.
+    assert_eq!(rolled("(2d20x6)", &[6, 2, 3]).pool, [6, 2, 3]);
+    assert_eq!(rolled("{2d20x6}", &[6, 2, 3]).total, Some(11));
+    // An exact `x` face is checked against 1 to S only on dice numbered 1 to S (8.9).
+    accepted("4dFx2=1");
+    accepted("3dcx1");
+    // `min` and `max` make one Cap, so nothing of the pool phase may split them (6.9),
+    // as the TypeScript roller also rules.
+    rejected("1d6min2R{1}max5");
+    accepted("1d6min2max5R{1}");
+    // A pool group may take Keep and Keep lowest in turn: Section 8.10 lists both,
+    // and the die-expression rule of 6.9 does not reach groups.
+    assert_eq!(rolled("{1d6,1d6,1d6}K2kl", &[1, 5, 3]).total, Some(3));
+    // Keep Middle and Keep with another modifier between them: no rule forbids it;
+    // the TypeScript roller rejects it.
+    accepted("4d10KM!{>5}K2");
+    // Margin Below is a Scale modifier, which a geometric die takes (4.3); the
+    // TypeScript roller rejects it.
+    assert_eq!(rolled("2g6ms{<10}", &[3, 4]).total, Some(3));
 }

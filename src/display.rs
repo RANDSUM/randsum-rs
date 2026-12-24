@@ -2,7 +2,10 @@
 
 use std::fmt::{self, Write};
 
-use crate::model::{Condition, CustomFaces, Depth, Die, Modifier, Notation, Op, Sign, SortOrder};
+use crate::model::{
+    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
+    SortOrder,
+};
 
 fn conditions(f: &mut fmt::Formatter<'_>, list: &[Condition]) -> fmt::Result {
     f.write_char('{')?;
@@ -45,6 +48,7 @@ impl fmt::Display for Die {
             Die::ZeroBias { sides, .. } => write!(f, "{q}z{sides}"),
             Die::Geometric { sides, .. } => write!(f, "{q}g{sides}"),
             Die::Draw { sides, .. } => write!(f, "{q}DD{sides}"),
+            Die::Coin { .. } => write!(f, "{q}dc"),
             Die::Custom { faces, .. } => {
                 let list: Vec<String> = match faces {
                     CustomFaces::Numeric(v) => v.iter().map(ToString::to_string).collect(),
@@ -57,6 +61,7 @@ impl fmt::Display for Die {
 }
 
 impl fmt::Display for Modifier {
+    #[allow(clippy::too_many_lines)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let depth = |f: &mut fmt::Formatter<'_>, d: &Depth| match d {
             Depth::Unlimited => Ok(()),
@@ -109,6 +114,17 @@ impl fmt::Display for Modifier {
             Modifier::Inflation => f.write_str("!i"),
             Modifier::Reduction => f.write_str("!r"),
             Modifier::WildDie => f.write_char('W'),
+            Modifier::ExplodeOnce(c) => {
+                f.write_str("!o")?;
+                c.as_deref().map_or(Ok(()), |c| conditions(f, c))
+            }
+            Modifier::ExplodeLimit {
+                limit,
+                conditions: c,
+            } => {
+                write!(f, "!{limit}")?;
+                c.as_deref().map_or(Ok(()), |c| conditions(f, c))
+            }
             Modifier::Unique(exempt) if exempt.is_empty() => f.write_char('U'),
             Modifier::Unique(exempt) => {
                 let list: Vec<String> = exempt.iter().map(ToString::to_string).collect();
@@ -136,35 +152,74 @@ impl fmt::Display for Modifier {
                 botch: Some(b),
             } => write!(f, "S{{{at_least},{b}}}"),
             Modifier::CountFailures(n) => write!(f, "F{{{n}}}"),
+            Modifier::SubtractFailures(c) => {
+                f.write_str("sf")?;
+                conditions(f, c)
+            }
+            Modifier::DeductFailures(c) => {
+                f.write_str("df")?;
+                conditions(f, c)
+            }
             Modifier::MarginOfSuccess(n) => write!(f, "ms{{{n}}}"),
+            Modifier::MarginBelow(n) => write!(f, "ms{{<{n}}}"),
             Modifier::Sort(SortOrder::Ascending) => f.write_str("sa"),
             Modifier::Sort(SortOrder::Descending) => f.write_str("sd"),
-            Modifier::Multiply(n) => write!(f, "*{n}"),
-            Modifier::MultiplyTotal(n) => write!(f, "**{n}"),
-            Modifier::Plus(n) => write!(f, "+{n}"),
-            Modifier::Minus(n) => write!(f, "-{n}"),
-            Modifier::IntegerDivide(n) => write!(f, "//{n}"),
-            Modifier::Modulo(n) => write!(f, "%{n}"),
+        }
+    }
+}
+
+impl fmt::Display for DieExpression {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.die)?;
+        for m in &self.modifiers {
+            write!(f, "{m}")?;
+        }
+        if let Some(text) = &self.annotation {
+            write!(f, "[{text}]")?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Expr::Dice(d) => write!(f, "{d}"),
+            Expr::Number(n) => write!(f, "{n}"),
+            Expr::Paren(e) => write!(f, "({e})"),
+            Expr::Negate(e) => write!(f, "-{e}"),
+            Expr::MultiplyTotal { inner, factor } => write!(f, "{inner}**{factor}"),
+            Expr::Binary { op, left, right } => {
+                let op = match op {
+                    BinaryOp::Add => "+",
+                    BinaryOp::Subtract => "-",
+                    BinaryOp::Multiply => "*",
+                    BinaryOp::Divide => "//",
+                    BinaryOp::Remainder => "%",
+                };
+                write!(f, "{left}{op}{right}")
+            }
+            Expr::Group(g) => {
+                f.write_char('{')?;
+                for (i, m) in g.members.iter().enumerate() {
+                    if i > 0 {
+                        f.write_char(',')?;
+                    }
+                    write!(f, "{m}")?;
+                }
+                f.write_char('}')?;
+                for m in &g.modifiers {
+                    write!(f, "{m}")?;
+                }
+                Ok(())
+            }
         }
     }
 }
 
 impl fmt::Display for Notation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, e) in self.expressions.iter().enumerate() {
-            match (i, e.sign) {
-                (_, Sign::Minus) => f.write_char('-')?,
-                (0, Sign::Plus) => {}
-                (_, Sign::Plus) => f.write_char('+')?,
-            }
-            write!(f, "{}", e.die)?;
-            for m in &e.modifiers {
-                write!(f, "{m}")?;
-            }
-            if let Some(text) = &e.annotation {
-                write!(f, "[{text}]")?;
-            }
-        }
+        write!(f, "{}", self.expression)?;
         for n in &self.repeats {
             write!(f, "x{n}")?;
         }

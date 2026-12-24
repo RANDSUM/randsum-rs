@@ -1,6 +1,6 @@
-//! Every claim of RDN 0.10.0 that bears on an implementation is backed by a test.
+//! Every claim of RDN 0.11.0 that bears on an implementation is backed by a test.
 //!
-//! `spec/claims/v0.10.0.json` is the claim registry and shared claim test suite
+//! `spec/claims/v0.11.0.json` is the claim registry and shared claim test suite
 //! of the specification; `scripts/sync-spec.sh` copies it here with the spec and
 //! the vectors. Each claim's `check` says how it is backed:
 //!
@@ -9,6 +9,8 @@
 //! - `document`: it is about the specification text itself, and is not checked here.
 //!
 //! A test in this crate cites a claim as `[6.5.2#4]` in its doc comment.
+
+mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -23,8 +25,8 @@ struct Claim {
 }
 
 fn file() -> Json {
-    let text = fs::read_to_string("spec/claims/v0.10.0.json").expect("the claim registry");
-    serde_json::from_str(&text).expect("valid JSON")
+    let text = fs::read_to_string("spec/claims/v0.11.0.json").expect("the claim registry");
+    serde_json::from_str(&support::lone_surrogates(&text)).expect("valid JSON")
 }
 
 fn claims() -> Vec<Claim> {
@@ -104,7 +106,7 @@ fn citations() -> BTreeMap<String, BTreeSet<String>> {
 #[test]
 fn the_registry_matches_the_vendored_spec() {
     let normalize = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let body = normalize(&fs::read_to_string("spec/v0.10.0.md").unwrap());
+    let body = normalize(&fs::read_to_string("spec/v0.11.0.md").unwrap());
     let missing: Vec<String> = claims()
         .into_iter()
         .filter(|c| {
@@ -119,7 +121,7 @@ fn the_registry_matches_the_vendored_spec() {
         .collect();
     assert!(
         missing.is_empty(),
-        "claims not in spec/v0.10.0.md (run scripts/sync-spec.sh): {missing:?}"
+        "claims not in spec/v0.11.0.md (run scripts/sync-spec.sh): {missing:?}"
     );
 }
 

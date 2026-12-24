@@ -1,16 +1,19 @@
 //! Parsing and validation (Sections 4 to 9, Appendix F).
 //!
-//! The parser reads left to right and takes the longest token that matches at
-//! each position, committing to it (Section 8.3, P3, P10). Foundry VTT
-//! spellings are rewritten to their RDN modifiers as they are read (Section
-//! 8.9), and every rule the grammar cannot carry is checked once a die
+//! Notation is an arithmetic expression (Section 8.7) read by recursive descent.
+//! Die cores and modifiers are matched against the specification's lexicon
+//! (`src/lexicon.rs`, generated): at each position the longest whole token wins
+//! and is committed, the first listed winning a tie (Section 8.3, P3, P10).
+//! Alternative spellings are rewritten to their RDN modifiers as they are read
+//! (Section 8.9), and every rule the grammar cannot carry is checked once a die
 //! expression is complete (P8).
 
 use crate::error::Error;
 use crate::eval::Limits;
+use crate::lexicon::{Operand, Rule, TOKENS, Token, TokenKind};
 use crate::model::{
-    Condition, CustomFaces, Depth, Die, DieExpression, Modifier, Notation, Op, Replacement, Sign,
-    SortOrder,
+    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
+    PoolGroup, Replacement, SortOrder,
 };
 
 /// The longest notation accepted, in characters (Section 13.1).
@@ -18,6 +21,9 @@ pub const MAX_LENGTH: usize = 1000;
 
 /// The most evaluations a repeated notation may ask for (Section 9.4).
 pub const MAX_EVALUATIONS: u64 = 100_000;
+
+/// How deeply parentheses and pool groups may nest (Section 13.1).
+pub const MAX_DEPTH: usize = 64;
 
 /// The standard die set of Inflation and Reduction (Sections 6.7.9, 6.7.10).
 pub(crate) const STANDARD_SIZES: [u64; 7] = [4, 6, 8, 10, 12, 20, 100];
@@ -52,8 +58,12 @@ pub(crate) fn parse(notation: &str, limits: Limits) -> Result<Notation, Error> {
         chars: trimmed.chars().collect(),
         pos: 0,
         limits,
+        depth: 0,
+        dice: 0,
+        number_annotations: Vec::new(),
     };
-    let parsed = parser.notation()?;
+    let mut parsed = parser.notation()?;
+    parser.place_number_annotations(&mut parsed.expression)?;
     check_notation(&parsed, limits)?;
     Ok(parsed)
 }
@@ -62,17 +72,34 @@ struct Parser {
     chars: Vec<char>,
     pos: usize,
     limits: Limits,
+    /// Open parentheses and pool groups.
+    depth: usize,
+    /// Die expressions read so far.
+    dice: usize,
+    /// An annotation after a number names the die expression before it (6.8.2):
+    /// that die expression's index, and the text.
+    number_annotations: Vec<(usize, String)>,
 }
 
-/// What a Foundry spelling leaves to be settled once the die expression is complete.
+/// One lexicon token matched at a position.
+#[derive(Clone, Copy)]
+struct Match {
+    token: &'static Token,
+    /// The literal as written, lowercased.
+    literal: &'static str,
+    /// Where the operand starts and ends.
+    operand: (usize, usize),
+}
+
+/// What an alternative spelling leaves to be settled once the die expression is complete.
 #[derive(Default)]
 struct Pending {
     /// `min` and `max` collected into one Cap, and where it goes.
     clamp: Option<(usize, Vec<Condition>)>,
-    /// A `cs` spelling's Count index, for a `df` to pair with.
+    /// A `cs` spelling's Count index and condition, for a `df` to pair with.
     success_count: Option<(usize, Condition)>,
-    /// A `df` spelling's condition.
-    deduct: Option<Condition>,
+    /// A `df` spelling's Deduct Failures index and condition.
+    deduct: Option<(usize, Condition)>,
 }
 
 impl Parser {
@@ -80,19 +107,17 @@ impl Parser {
         self.chars.get(self.pos).copied()
     }
 
-    fn peek_at(&self, offset: usize) -> Option<char> {
-        self.chars.get(self.pos + offset).copied()
+    /// Whether the input at `at` continues with `word`, ASCII letters in either case.
+    fn at_word(&self, at: usize, word: &str) -> bool {
+        word.chars().enumerate().all(|(i, w)| {
+            self.chars
+                .get(at + i)
+                .is_some_and(|c| c.eq_ignore_ascii_case(&w))
+        })
     }
 
-    fn peek_lower(&self, offset: usize) -> Option<char> {
-        self.peek_at(offset).map(|c| c.to_ascii_lowercase())
-    }
-
-    /// Whether the input continues with `word`, ASCII letters matched in either case.
     fn at(&self, word: &str) -> bool {
-        word.chars()
-            .enumerate()
-            .all(|(i, w)| self.peek_lower(i) == Some(w))
+        self.at_word(self.pos, word)
     }
 
     fn eat(&mut self, word: &str) -> bool {
@@ -118,7 +143,15 @@ impl Parser {
             Some(c) if is_whitespace(c) => {
                 Error::syntax(format!("whitespace between tokens at {}", self.here()))
             }
+            None => Error::syntax("the notation ends where more was expected"),
             _ => Error::syntax(format!("unexpected {}", self.here())),
+        }
+    }
+
+    /// `ows`: whitespace where Section 8.2 allows it.
+    fn ows(&mut self) {
+        while self.peek().is_some_and(is_whitespace) {
+            self.pos += 1;
         }
     }
 
@@ -150,122 +183,587 @@ impl Parser {
             })
     }
 
-    /// `positive-integer`: no leading zero (Section 8.4).
-    fn positive(&mut self, what: &str) -> Result<u64, Error> {
-        if self.peek() == Some('0') {
-            return Err(Error::invalid(format!(
-                "{what} must be a positive integer without a leading zero"
-            )));
-        }
-        self.digits()
+    // ---- Lexicon matching ------------------------------------------------
+
+    /// Length of `[0-9]+` at `at`.
+    fn len_digits(&self, at: usize) -> usize {
+        self.chars[at.min(self.chars.len())..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .count()
     }
 
-    fn notation(&mut self) -> Result<Notation, Error> {
-        let mut expressions = Vec::new();
-        let mut sign = Sign::Plus;
-        if self.eat("+") {
-        } else if self.eat("-") {
-            sign = Sign::Minus;
+    /// Length of `[1-9][0-9]*` at `at`, if there.
+    fn len_positive(&self, at: usize) -> Option<usize> {
+        match self.chars.get(at) {
+            Some('1'..='9') => Some(self.len_digits(at)),
+            _ => None,
         }
+    }
+
+    /// Length of a comparison operator at `at`; `with_eq` admits `=`.
+    fn len_op(&self, at: usize, with_eq: bool) -> usize {
+        if self.at_word(at, ">=") || self.at_word(at, "<=") {
+            2
+        } else {
+            usize::from(
+                matches!(self.chars.get(at), Some('>' | '<'))
+                    || (with_eq && self.chars.get(at) == Some(&'=')),
+            )
+        }
+    }
+
+    /// Length of `[op] 1*DIGIT` at `at`, if there.
+    fn len_condition(&self, at: usize) -> Option<usize> {
+        let op = self.len_op(at, true);
+        let n = self.len_digits(at + op);
+        (n > 0).then_some(op + n)
+    }
+
+    /// Length of `"{" item *("," item) "}"` at `at`, if there.
+    fn len_block(&self, at: usize, item: &dyn Fn(usize) -> Option<usize>) -> Option<usize> {
+        if self.chars.get(at) != Some(&'{') {
+            return None;
+        }
+        let mut i = at + 1;
         loop {
-            let (expression, next) = self.die_expression(sign)?;
-            expressions.push(expression);
-            match next {
-                Next::Expression(s) => sign = s,
-                Next::Repeats => break,
-                Next::End => {
-                    return Ok(Notation {
-                        expressions,
-                        repeats: Vec::new(),
-                    });
+            i += item(i)?;
+            match self.chars.get(i) {
+                Some(',') => i += 1,
+                Some('}') => return Some(i + 1 - at),
+                _ => return None,
+            }
+        }
+    }
+
+    /// The length of `operand` at `at`; `None` when it is required and absent.
+    fn operand_len(&self, operand: Operand, at: usize) -> Option<usize> {
+        let digits = |i| {
+            let n = self.len_digits(i);
+            (n > 0).then_some(n)
+        };
+        let condition_block = |i| self.len_block(i, &|j| self.len_condition(j));
+        let optional = |r: Option<usize>| Some(r.unwrap_or(0));
+        match operand {
+            Operand::None => Some(0),
+            Operand::NonNegInteger => digits(at),
+            Operand::NonNegIntegerOpt => Some(self.len_digits(at)),
+            Operand::PositiveInteger => self.len_positive(at),
+            Operand::PositiveIntegerOpt => optional(self.len_positive(at)),
+            Operand::ConditionBlock => condition_block(at),
+            Operand::ConditionBlockOpt => optional(condition_block(at)),
+            Operand::ConditionBlockPositiveIntegerOpt => {
+                let b = condition_block(at)?;
+                Some(b + self.len_positive(at + b).unwrap_or(0))
+            }
+            Operand::PositiveIntegerConditionBlockOpt => {
+                let n = self.len_positive(at)?;
+                Some(n + condition_block(at + n).unwrap_or(0))
+            }
+            Operand::ReplaceBlock => self.len_block(at, &|j| {
+                let op = self.len_op(j, false);
+                let from = digits(j + op)?;
+                if self.chars.get(j + op + from) != Some(&'=') {
+                    return None;
+                }
+                Some(op + from + 1 + digits(j + op + from + 1)?)
+            }),
+            Operand::SidesBlock => self.len_block(at, &|j| self.len_positive(j)),
+            Operand::UniqueBlockOpt => optional(self.len_block(at, &digits)),
+            Operand::SuccessesBlock => {
+                if self.chars.get(at) != Some(&'{') {
+                    return None;
+                }
+                let a = digits(at + 1)?;
+                let mut i = at + 1 + a;
+                if self.chars.get(i) == Some(&',') {
+                    i += 1 + digits(i + 1)?;
+                }
+                (self.chars.get(i) == Some(&'}')).then_some(i + 1 - at)
+            }
+            Operand::IntegerBlock => {
+                if self.chars.get(at) != Some(&'{') {
+                    return None;
+                }
+                let n = digits(at + 1)?;
+                (self.chars.get(at + 1 + n) == Some(&'}')).then_some(n + 2)
+            }
+            Operand::MarginBelowBlock => {
+                if self.chars.get(at) != Some(&'{') {
+                    return None;
+                }
+                let op = if self.at_word(at + 1, "<=") {
+                    2
+                } else if self.chars.get(at + 1) == Some(&'<') {
+                    1
+                } else {
+                    return None;
+                };
+                let n = digits(at + 1 + op)?;
+                (self.chars.get(at + 1 + op + n) == Some(&'}')).then_some(op + n + 2)
+            }
+            Operand::BareCondition => self.len_condition(at),
+            Operand::BareConditionOpt => optional(self.len_condition(at)),
+            Operand::LimitCondition => {
+                let n = self.len_positive(at)?;
+                let op = self.len_op(at + n, true);
+                if op == 0 {
+                    return None;
+                }
+                Some(n + op + digits(at + n + op)?)
+            }
+            Operand::FaceBlock => {
+                // The braces and what lies between them; faces() checks the text.
+                if self.chars.get(at) != Some(&'{') {
+                    return None;
+                }
+                let close = self.chars[at..].iter().position(|&c| c == '}')?;
+                Some(close + 1)
+            }
+            Operand::FateVariantOpt => Some(if self.at_word(at, ".1") || self.at_word(at, ".2") {
+                2
+            } else {
+                0
+            }),
+            Operand::AnnotationText => None,
+        }
+    }
+
+    /// Whether only repeats (`x` and a positive integer) follow `at` to the end.
+    fn only_repeats_from(&self, mut at: usize) -> bool {
+        while at < self.chars.len() {
+            if !self.at_word(at, "x") {
+                return false;
+            }
+            let Some(n) = self.len_positive(at + 1) else {
+                return false;
+            };
+            at += 1 + n;
+        }
+        true
+    }
+
+    /// The longest lexicon token of `kinds` at the current position (Section 8.3).
+    fn longest(&self, kinds: &[TokenKind], after: Option<Rule>) -> Option<Match> {
+        let mut best: Option<(usize, Match)> = None;
+        for token in &TOKENS {
+            if !kinds.contains(&token.kind) {
+                continue;
+            }
+            if !token.after.is_empty() && !after.is_some_and(|r| token.after.contains(&r)) {
+                continue;
+            }
+            for &literal in token.literals {
+                if !self.at(literal) {
+                    continue;
+                }
+                let start = self.pos + literal.chars().count();
+                if token.not_before.iter().any(|w| self.at_word(start, w)) {
+                    continue;
+                }
+                let Some(len) = self.operand_len(token.operand, start) else {
+                    continue;
+                };
+                let end = start + len;
+                if token.trailing && !self.only_repeats_from(end) {
+                    continue;
+                }
+                if best.as_ref().is_none_or(|(b, _)| end > *b) {
+                    best = Some((
+                        end,
+                        Match {
+                            token,
+                            literal,
+                            operand: (start, end),
+                        },
+                    ));
                 }
             }
         }
+        best.map(|(_, m)| m)
+    }
+
+    /// Takes a match: checks P3's committed forms and moves past it.
+    fn commit(&mut self, m: Match) -> Result<(), Error> {
+        let (start, end) = m.operand;
+        if start == end && m.token.reject_before.iter().any(|w| self.at_word(start, w)) {
+            return Err(Error::invalid(format!(
+                "`{}` before `{}` reads two ways (Section 8.3)",
+                m.literal,
+                m.token.reject_before.join("`, `")
+            )));
+        }
+        self.pos = start;
+        Ok(())
+    }
+
+    /// Parses the operand of a committed match with `f`, which sees only the operand's
+    /// text, so it reads exactly what the lexicon matched.
+    fn operand<T>(
+        &mut self,
+        m: Match,
+        f: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let rest = self.chars.split_off(m.operand.1);
+        let value = f(self);
+        let consumed = self.pos == self.chars.len();
+        self.chars.extend(rest);
+        let value = value?;
+        if !consumed {
+            return Err(self.unexpected());
+        }
+        Ok(value)
+    }
+
+    // ---- Expressions (Section 8.7) ----------------------------------------
+
+    fn notation(&mut self) -> Result<Notation, Error> {
+        let expression = self.expression()?;
         let mut repeats = Vec::new();
-        while self.eat("x") {
-            repeats.push(self.positive("a repeat count")?);
+        if self.only_repeats_from(self.pos) {
+            while self.eat("x") {
+                repeats.push(self.digits()?);
+            }
         }
         if self.pos != self.chars.len() {
             return Err(self.unexpected());
         }
         Ok(Notation {
-            expressions,
+            expression,
             repeats,
         })
     }
 
-    /// Whether a die core starts here (P4).
-    fn at_die_core(&self) -> bool {
-        let mut i = 0;
-        while self.peek_at(i).is_some_and(|c| c.is_ascii_digit()) {
-            i += 1;
+    /// `expression`: a sum, and any `**N` with what follows it (6.7.6, P11).
+    fn expression(&mut self) -> Result<Expr, Error> {
+        let mut e = self.sum()?;
+        loop {
+            let save = self.pos;
+            self.ows();
+            if !self.at("**") {
+                self.pos = save;
+                return Ok(e);
+            }
+            self.pos += 2;
+            if !self.at_digit() {
+                return Err(Error::syntax(format!(
+                    "`**` takes a number (Section 8.3) at {}",
+                    self.here()
+                )));
+            }
+            let factor = self.digits()?;
+            e = Expr::MultiplyTotal {
+                inner: Box::new(e),
+                factor,
+            };
+            // The expression continues from the product, as the first factor of a term.
+            let term = self.more_factors(e)?;
+            e = self.more_terms(term)?;
         }
-        matches!(self.peek_lower(i), Some('d' | 'g' | 'z'))
     }
 
-    fn die_core(&mut self) -> Result<Die, Error> {
-        let quantity = if self.at_digit() {
-            self.positive("a quantity")?
+    /// `sum = [sign] term *(add-op term)`.
+    fn sum(&mut self) -> Result<Expr, Error> {
+        let negate = if self.eat("-") {
+            self.ows();
+            true
         } else {
-            1
+            if self.eat("+") {
+                self.ows();
+            }
+            false
         };
-        if quantity == 0 {
-            return Err(Error::invalid("a quantity must be at least 1"));
+        let first = self.factor()?;
+        let first = if negate {
+            Expr::Negate(Box::new(first))
+        } else {
+            first
+        };
+        let term = self.more_factors(first)?;
+        self.more_terms(term)
+    }
+
+    fn more_terms(&mut self, mut left: Expr) -> Result<Expr, Error> {
+        loop {
+            let save = self.pos;
+            self.ows();
+            let op = match self.peek() {
+                Some('+') => BinaryOp::Add,
+                Some('-') => BinaryOp::Subtract,
+                _ => {
+                    self.pos = save;
+                    return Ok(left);
+                }
+            };
+            self.pos += 1;
+            self.ows();
+            let first = self.factor()?;
+            let right = self.more_factors(first)?;
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
         }
+    }
+
+    fn more_factors(&mut self, mut left: Expr) -> Result<Expr, Error> {
+        loop {
+            let save = self.pos;
+            self.ows();
+            let op = if self.at("**") {
+                self.pos = save;
+                return Ok(left);
+            } else if self.eat("*") {
+                BinaryOp::Multiply
+            } else if self.eat("//") {
+                BinaryOp::Divide
+            } else if self.eat("%") {
+                BinaryOp::Remainder
+            } else if self.peek() == Some('/') {
+                return Err(Error::syntax(
+                    "`/` is not RDN: write `//` for integer division (Section 8.3)",
+                ));
+            } else {
+                self.pos = save;
+                return Ok(left);
+            };
+            self.ows();
+            let right = self.factor()?;
+            if matches!(op, BinaryOp::Divide | BinaryOp::Remainder)
+                && matches!(right, Expr::Number(0))
+            {
+                return Err(Error::invalid("a divisor written as 0 (Section 8.7)"));
+            }
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
+        }
+    }
+
+    /// `factor`: a die expression, a number, a parenthesized expression or a pool group.
+    fn factor(&mut self) -> Result<Expr, Error> {
+        match self.peek() {
+            Some('(') => {
+                self.pos += 1;
+                self.enter()?;
+                self.ows();
+                if self.peek() == Some(')') {
+                    return Err(Error::syntax("empty parentheses (Section 8.7)"));
+                }
+                let inner = self.expression()?;
+                self.ows();
+                if !self.eat(")") {
+                    return Err(match self.peek() {
+                        None => Error::syntax("an unclosed parenthesis (Section 8.7)"),
+                        _ => self.unexpected(),
+                    });
+                }
+                self.depth -= 1;
+                Ok(Expr::Paren(Box::new(inner)))
+            }
+            Some('{') => self.pool_group(),
+            Some('+' | '-' | '*' | '/' | '%') => Err(Error::syntax(format!(
+                "two operators together at {} (Section 8.7)",
+                self.here()
+            ))),
+            None => Err(Error::syntax(
+                "the notation ends where an operand was expected",
+            )),
+            _ => {
+                if let Some(die) = self.die_core()? {
+                    return Ok(Expr::Dice(self.die_expression(die)?));
+                }
+                if self.at_digit() {
+                    let n = self.digits()?;
+                    if self.peek() == Some('[') {
+                        self.pos += 1;
+                        let text = self.annotation()?;
+                        if self.dice == 0 {
+                            return Err(Error::invalid(
+                                "an annotation after a number names the die expression before it, and there is none",
+                            ));
+                        }
+                        self.number_annotations.push((self.dice - 1, text));
+                    }
+                    return Ok(Expr::Number(n));
+                }
+                Err(self.unexpected())
+            }
+        }
+    }
+
+    fn enter(&mut self) -> Result<(), Error> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(Error::limit(format!(
+                "parentheses and pool groups nested more than {MAX_DEPTH} deep"
+            )));
+        }
+        Ok(())
+    }
+
+    /// `pool-group` (Section 8.10).
+    fn pool_group(&mut self) -> Result<Expr, Error> {
+        self.pos += 1;
+        self.enter()?;
+        self.ows();
+        if self.peek() == Some('}') {
+            return Err(Error::syntax("an empty pool group (Section 8.10)"));
+        }
+        let mut members = vec![self.expression()?];
+        loop {
+            self.ows();
+            if self.eat(",") {
+                self.ows();
+                members.push(self.expression()?);
+            } else if self.eat("}") {
+                break;
+            } else if self.peek().is_none() {
+                return Err(Error::syntax("a pool group without its closing `}`"));
+            } else {
+                return Err(self.unexpected());
+            }
+        }
+        self.depth -= 1;
+        let mut modifiers = Vec::new();
+        loop {
+            if self.only_repeats_from(self.pos) {
+                break;
+            }
+            let Some(m) = self.longest(
+                &[
+                    TokenKind::Modifier,
+                    TokenKind::Alternative,
+                    TokenKind::Directive,
+                ],
+                None,
+            ) else {
+                break;
+            };
+            let allowed = matches!(
+                m.token.rule,
+                Rule::ModKeep
+                    | Rule::ModKeepLowest
+                    | Rule::ModDropLowest
+                    | Rule::ModDropHighest
+                    | Rule::AltDrop
+                    | Rule::ModCount
+            ) || (m.token.rule == Rule::AltCount && m.operand.0 < m.operand.1);
+            if !allowed {
+                return Err(Error::invalid(format!(
+                    "a pool group takes only Keep, Drop and Count, not {} (Section 8.10)",
+                    m.token.feature
+                )));
+            }
+            if modifiers
+                .iter()
+                .any(|x: &Modifier| x.kind() == crate::ModifierKind::Count)
+            {
+                return Err(Error::invalid(
+                    "nothing may follow a pool group's Count (Section 8.10)",
+                ));
+            }
+            self.commit(m)?;
+            let modifier = match m.token.rule {
+                Rule::ModCount => Modifier::Count(self.operand(m, Self::condition_block)?),
+                Rule::AltCount => Modifier::Count(vec![self.operand(m, Self::condition)?]),
+                _ => self
+                    .modifier_from(
+                        m,
+                        &Die::Standard {
+                            quantity: 1,
+                            sides: 1,
+                        },
+                        &mut Pending::default(),
+                        &[],
+                    )?
+                    .ok_or_else(|| Error::invalid("unexpected pool group modifier"))?,
+            };
+            modifiers.push(modifier);
+        }
+        let group = PoolGroup { members, modifiers };
+        check_group(&group)?;
+        Ok(Expr::Group(group))
+    }
+
+    // ---- Die expressions (Sections 4 to 6) --------------------------------
+
+    /// A die core here (P4), or `None` when the input is not one.
+    fn die_core(&mut self) -> Result<Option<Die>, Error> {
+        let start = self.pos;
+        let quantity_len = self.len_digits(start);
+        self.pos = start + quantity_len;
+        let Some(m) = self.longest(&[TokenKind::Die], None) else {
+            self.pos = start;
+            return Ok(None);
+        };
+        let quantity = if quantity_len == 0 {
+            1
+        } else {
+            if self.chars[start] == '0' {
+                return Err(Error::invalid(
+                    "a quantity must be a positive integer without a leading zero (Section 8.4)",
+                ));
+            }
+            let save = self.pos;
+            self.pos = start;
+            let q = self.digits()?;
+            self.pos = save;
+            q
+        };
         if quantity > self.limits.quantity {
             return Err(Error::limit(format!(
                 "a quantity above {}",
                 self.limits.quantity
             )));
         }
-        let die = if self.at("dd") && self.peek_at(2).is_some_and(|c| c.is_ascii_digit()) {
-            self.pos += 2;
-            Die::Draw {
+        self.commit(m)?;
+        let die = match m.token.rule {
+            Rule::StandardDie => Die::Standard {
                 quantity,
                 sides: self.sides()?,
+            },
+            Rule::CustomFacesDie => {
+                self.pos += 1;
+                Die::Custom {
+                    quantity,
+                    faces: self.faces()?,
+                }
             }
-        } else if self.eat("d%") {
-            Die::Percentile { quantity }
-        } else if self.eat("df") {
-            let extent = if self.eat(".1") {
-                1
-            } else if self.eat(".2") {
-                2
-            } else {
-                1
-            };
-            Die::Fate { quantity, extent }
-        } else if self.eat("d{") {
-            Die::Custom {
-                quantity,
-                faces: self.faces()?,
-            }
-        } else if self.eat("d") {
-            Die::Standard {
+            Rule::GeometricDie => Die::Geometric {
                 quantity,
                 sides: self.sides()?,
-            }
-        } else if self.eat("g") {
-            Die::Geometric {
+            },
+            Rule::DrawDie => Die::Draw {
                 quantity,
                 sides: self.sides()?,
+            },
+            Rule::PercentileDie => Die::Percentile { quantity },
+            Rule::FateDie => {
+                let extent = if self.eat(".2") {
+                    2
+                } else {
+                    self.eat(".1");
+                    1
+                };
+                Die::Fate { quantity, extent }
             }
-        } else if self.eat("z") {
-            Die::ZeroBias {
+            Rule::ZeroBiasDie => Die::ZeroBias {
                 quantity,
                 sides: self.sides()?,
-            }
-        } else {
-            return Err(self.unexpected());
+            },
+            Rule::CoinDie => Die::Coin { quantity },
+            other => unreachable!("{other:?} is not a die core"),
         };
-        Ok(die)
+        self.dice += 1;
+        Ok(Some(die))
     }
 
     fn sides(&mut self) -> Result<u64, Error> {
-        let sides = self.positive("a number of sides")?;
-        if sides == 0 {
-            return Err(Error::invalid("a die must have at least one side"));
-        }
+        let sides = self.digits()?;
         if sides > self.limits.sides {
             return Err(Error::limit(format!(
                 "a die with more than {} sides",
@@ -312,63 +810,60 @@ impl Parser {
         })
     }
 
-    /// One die expression, and what follows it.
-    fn die_expression(&mut self, sign: Sign) -> Result<(DieExpression, Next), Error> {
-        if !self.at_die_core() {
-            return Err(self.unexpected());
-        }
-        let die = self.die_core()?;
+    /// The modifiers and annotation after a die core.
+    fn die_expression(&mut self, die: Die) -> Result<DieExpression, Error> {
+        let rule = match die {
+            Die::Coin { .. } => Rule::CoinDie,
+            _ => Rule::StandardDie,
+        };
         let mut expression = DieExpression {
-            sign,
             die,
             modifiers: Vec::new(),
             annotation: None,
         };
         let mut pending = Pending::default();
-        let next = loop {
-            let Some(c) = self.peek() else {
-                break Next::End;
-            };
-            match c {
-                '[' => {
-                    self.pos += 1;
-                    let text = self.annotation()?;
-                    if expression.annotation.is_some() {
-                        return Err(Error::invalid(
-                            "a die expression takes at most one annotation",
-                        ));
-                    }
-                    expression.annotation = Some(text);
+        loop {
+            if self.peek() == Some('[') {
+                self.pos += 1;
+                let text = self.annotation()?;
+                if expression.annotation.is_some() {
+                    return Err(Error::invalid(
+                        "a die expression takes at most one annotation",
+                    ));
                 }
-                '+' | '-' => {
-                    let s = if c == '+' { Sign::Plus } else { Sign::Minus };
-                    self.pos += 1;
-                    if self.at_die_core() {
-                        break Next::Expression(s);
-                    }
-                    if !self.at_digit() {
-                        return Err(if self.peek().is_none() {
-                            Error::syntax(format!("`{c}` with nothing after it"))
-                        } else {
-                            self.unexpected()
-                        });
-                    }
-                    let n = self.digits()?;
-                    expression.modifiers.push(if s == Sign::Plus {
-                        Modifier::Plus(n)
-                    } else {
-                        Modifier::Minus(n)
-                    });
-                }
-                'x' | 'X' if self.repeat_follows() => break Next::Repeats,
-                _ => {
-                    let modifier = self.modifier(&expression, &mut pending)?;
-                    if let Some(m) = modifier {
-                        expression.modifiers.push(m);
-                    }
-                }
+                expression.annotation = Some(text);
+                continue;
             }
-        };
+            if self.only_repeats_from(self.pos) {
+                break;
+            }
+            let Some(m) = self.longest(
+                &[
+                    TokenKind::Modifier,
+                    TokenKind::Alternative,
+                    TokenKind::Directive,
+                ],
+                Some(rule),
+            ) else {
+                if self.at("c") && rule != Rule::CoinDie && !self.at("c{") {
+                    return Err(Error::invalid(
+                        "a call (`c`) is only for coins (Section 4.5.4)",
+                    ));
+                }
+                break;
+            };
+            if matches!(m.token.rule, Rule::AltX | Rule::AltXLimit) && self.misplaced_repeat(m) {
+                return Err(Error::invalid(
+                    "a repeat comes after the annotation (Section 8.8)",
+                ));
+            }
+            self.commit(m)?;
+            if let Some(modifier) =
+                self.modifier_from(m, &expression.die, &mut pending, &expression.modifiers)?
+            {
+                expression.modifiers.push(modifier);
+            }
+        }
         Self::settle(&mut expression, pending)?;
         check_expression(&expression)?;
         // A flag written twice is the same flag, run once where first written (6.9).
@@ -380,46 +875,23 @@ impl Parser {
             seen.push(m.clone());
             true
         });
-        Ok((expression, next))
+        Ok(expression)
     }
 
-    /// Whether the `x` here starts the repeats: `x` and digits, then only more of them (P9).
-    fn repeat_follows(&self) -> bool {
-        let mut i = 0;
-        let mut any = false;
-        while self.peek_lower(i) == Some('x') {
-            let start = i + 1;
-            let mut end = start;
-            while self.peek_at(end).is_some_and(|c| c.is_ascii_digit()) {
-                end += 1;
-            }
-            if end == start {
-                return false;
-            }
-            any = true;
-            i = end;
-        }
-        any && self.peek_at(i).is_none()
-    }
-
-    /// Whether an `xN` here is followed only by an annotation, which is a misplaced repeat (Section 8.8).
-    fn misplaced_repeat(&self) -> bool {
-        let mut i = 1;
-        while self.peek_at(i).is_some_and(|c| c.is_ascii_digit()) {
-            i += 1;
-        }
-        if i == 1 || self.peek_at(i) != Some('[') {
+    /// Whether an `x` and digits is followed only by an annotation, then the end or
+    /// repeats: a misplaced repeat (Section 8.8, P9).
+    fn misplaced_repeat(&self, m: Match) -> bool {
+        let (start, end) = m.operand;
+        if start == end || !self.chars[start..end].iter().all(char::is_ascii_digit) {
             return false;
         }
-        let Some(close) = self.chars[self.pos + i..].iter().position(|&c| c == ']') else {
+        if self.chars.get(end) != Some(&'[') {
+            return false;
+        }
+        let Some(close) = self.chars[end..].iter().position(|&c| c == ']') else {
             return false;
         };
-        let after = Parser {
-            chars: self.chars.clone(),
-            pos: self.pos + i + close + 1,
-            limits: self.limits,
-        };
-        after.peek().is_none() || after.repeat_follows()
+        self.only_repeats_from(end + close + 1)
     }
 
     fn annotation(&mut self) -> Result<String, Error> {
@@ -447,6 +919,26 @@ impl Parser {
             return Err(Error::syntax("an empty annotation"));
         }
         Ok(text)
+    }
+
+    /// Gives each number's annotation to the die expression before it (Section 6.8.2).
+    fn place_number_annotations(&mut self, e: &mut Expr) -> Result<(), Error> {
+        let mut annotations = std::mem::take(&mut self.number_annotations);
+        let mut index = 0;
+        walk_dice(e, &mut |d| {
+            for (i, text) in &mut annotations {
+                if *i == index {
+                    if d.annotation.is_some() {
+                        return Err(Error::invalid(
+                            "a die expression takes at most one annotation",
+                        ));
+                    }
+                    d.annotation = Some(std::mem::take(text));
+                }
+            }
+            index += 1;
+            Ok(())
+        })
     }
 
     /// `{` condition-list `}`.
@@ -488,7 +980,7 @@ impl Parser {
         })
     }
 
-    /// A Foundry `bare-condition`, if one is written here.
+    /// An optional `bare-condition`.
     fn bare_condition(&mut self) -> Result<Option<Condition>, Error> {
         if self.at_digit() || matches!(self.peek(), Some('<' | '>' | '=')) {
             Ok(Some(self.condition()?))
@@ -497,14 +989,12 @@ impl Parser {
         }
     }
 
-    /// An optional count: `[positive-integer]` or `[non-neg-integer]`.
-    fn count(&mut self, default: u64, positive: Option<&str>) -> Result<u64, Error> {
-        if !self.at_digit() {
-            return Ok(default);
-        }
-        match positive {
-            Some(what) => self.positive(what),
-            None => self.digits(),
+    /// An optional count, `default` when absent.
+    fn count(&mut self, default: u64) -> Result<u64, Error> {
+        if self.at_digit() {
+            self.digits()
+        } else {
+            Ok(default)
         }
     }
 
@@ -518,329 +1008,248 @@ impl Parser {
         }
     }
 
-    /// One modifier, or a Foundry spelling. `None` when a spelling folds into one already read.
+    /// The modifier a committed match spells, its operand read. `None` when an
+    /// alternative spelling folds into a modifier already read.
     #[allow(clippy::too_many_lines)]
-    fn modifier(
+    fn modifier_from(
         &mut self,
-        expression: &DieExpression,
+        m: Match,
+        die: &Die,
         pending: &mut Pending,
+        written: &[Modifier],
     ) -> Result<Option<Modifier>, Error> {
-        let die = &expression.die;
-        let m = match self.peek_lower(0) {
-            Some('!') => {
-                self.pos += 1;
-                if self.eat("!") {
-                    if self.at("s{") {
-                        return Err(Error::invalid(
-                            "`!!` before `s{` reads two ways; write the count first",
-                        ));
-                    }
-                    Modifier::Compound(self.depth()?)
-                } else if self.eat("p") {
-                    Modifier::Penetrate(self.depth()?)
-                } else if self.at("s{") {
-                    self.pos += 1;
-                    let mut sizes = Vec::new();
-                    self.pos += 1;
-                    loop {
-                        let size = self.positive("a sequence die size")?;
-                        if size == 0 {
-                            return Err(Error::invalid("a sequence die size must be at least 1"));
-                        }
-                        if size > self.limits.sides {
-                            return Err(Error::limit(format!(
-                                "a die with more than {} sides",
-                                self.limits.sides
-                            )));
-                        }
-                        sizes.push(size);
-                        if self.eat("}") {
-                            break;
-                        }
-                        if !self.eat(",") {
-                            return Err(self.unexpected());
-                        }
-                    }
-                    Modifier::ExplodeSequence(sizes)
-                } else if self.eat("i") {
-                    Modifier::Inflation
-                } else if self.at("r") && !self.at("r{") && !self.at("ro{") {
-                    self.pos += 1;
-                    Modifier::Reduction
-                } else if self.peek() == Some('{') {
-                    Modifier::Explode(Some(self.condition_block()?))
+        let at = written.len();
+        let lowest = || target(die, Target::Lowest);
+        let highest = || target(die, Target::Highest);
+        let modifier = match m.token.rule {
+            Rule::ModCap => Modifier::Cap(self.operand(m, Self::condition_block)?),
+            Rule::ModReplace => Modifier::Replace(self.operand(m, |p| {
+                p.pos += 1;
+                let mut rules = vec![p.replacement()?];
+                while p.eat(",") {
+                    rules.push(p.replacement()?);
+                }
+                p.pos += 1;
+                Ok(rules)
+            })?),
+            Rule::ModReroll => self.operand(m, |p| {
+                let conditions = p.condition_block()?;
+                let limit = if p.at_digit() {
+                    Some(p.digits()?)
                 } else {
-                    Modifier::Explode(None)
+                    None
+                };
+                Ok(Modifier::Reroll { conditions, limit })
+            })?,
+            Rule::ModRerollOnce => Modifier::RerollOnce(self.operand(m, Self::condition_block)?),
+            Rule::ModExplode => Modifier::Explode(self.operand(m, Self::optional_block)?),
+            Rule::ModExplodeOnce => Modifier::ExplodeOnce(self.operand(m, Self::optional_block)?),
+            Rule::ModExplodeLimit => self.operand(m, |p| {
+                let limit = p.digits()?;
+                let conditions = p.optional_block()?;
+                Ok(Modifier::ExplodeLimit { limit, conditions })
+            })?,
+            Rule::ModCompound => Modifier::Compound(self.operand(m, Self::depth)?),
+            Rule::ModPenetrate => Modifier::Penetrate(self.operand(m, Self::depth)?),
+            Rule::ModExplodeSeq => Modifier::ExplodeSequence(self.operand(m, |p| {
+                p.pos += 1;
+                let mut sizes = Vec::new();
+                loop {
+                    sizes.push(p.sides()?);
+                    if p.eat("}") {
+                        return Ok(sizes);
+                    }
+                    p.pos += 1;
+                }
+            })?),
+            Rule::ModInflation => Modifier::Inflation,
+            Rule::ModReduction => Modifier::Reduction,
+            Rule::ModWildDie => Modifier::WildDie,
+            Rule::ModUnique => Modifier::Unique(self.operand(m, |p| {
+                let mut exempt = Vec::new();
+                if p.eat("{") {
+                    exempt.push(p.digits()?);
+                    while p.eat(",") {
+                        exempt.push(p.digits()?);
+                    }
+                    p.pos += 1;
+                }
+                Ok(exempt)
+            })?),
+            Rule::ModDropLowest => Modifier::DropLowest(self.operand(m, |p| p.count(1))?),
+            Rule::ModDropHighest => Modifier::DropHighest(self.operand(m, |p| p.count(1))?),
+            Rule::ModDropConditional => Modifier::DropIf(self.operand(m, Self::condition_block)?),
+            Rule::ModKeep => Modifier::Keep(self.operand(m, |p| p.count(1))?),
+            Rule::ModKeepLowest => Modifier::KeepLowest(self.operand(m, |p| p.count(1))?),
+            Rule::ModKeepMiddle => Modifier::KeepMiddle(self.operand(m, |p| p.count(1))?),
+            Rule::ModCount => Modifier::Count(self.operand(m, Self::condition_block)?),
+            Rule::ModCountSuccesses => self.operand(m, |p| {
+                p.pos += 1;
+                let at_least = p.digits()?;
+                let botch = if p.eat(",") { Some(p.digits()?) } else { None };
+                p.pos += 1;
+                Ok(Modifier::CountSuccesses { at_least, botch })
+            })?,
+            Rule::ModCountFailures => Modifier::CountFailures(self.operand(m, |p| {
+                p.pos += 1;
+                let n = p.digits()?;
+                p.pos += 1;
+                Ok(n)
+            })?),
+            Rule::ModSubtractFailures => {
+                Modifier::SubtractFailures(self.operand(m, Self::condition_block)?)
+            }
+            Rule::ModDeductFailures => {
+                Modifier::DeductFailures(self.operand(m, Self::condition_block)?)
+            }
+            Rule::ModCoinCall => {
+                let face = self.operand(m, |p| p.count(1))?;
+                Modifier::Count(vec![Condition {
+                    op: Op::Eq,
+                    value: face,
+                }])
+            }
+            Rule::ModMarginOfSuccess => Modifier::MarginOfSuccess(self.operand(m, |p| {
+                p.pos += 1;
+                let n = p.digits()?;
+                p.pos += 1;
+                Ok(n)
+            })?),
+            Rule::ModMarginBelow => Modifier::MarginBelow(self.operand(m, |p| {
+                p.pos += 1;
+                if !p.eat("<=") {
+                    p.pos += 1;
+                }
+                let n = p.digits()?;
+                p.pos += 1;
+                Ok(n)
+            })?),
+            Rule::ModSort => {
+                if m.literal == "sa" {
+                    Modifier::Sort(SortOrder::Ascending)
+                } else {
+                    Modifier::Sort(SortOrder::Descending)
                 }
             }
-            Some('*') => {
-                self.pos += 1;
-                if self.eat("*") {
-                    Modifier::MultiplyTotal(self.digits()?)
+            // Alternative spellings (Section 8.9).
+            Rule::AltDrop => {
+                let n = self.operand(m, |p| p.count(1))?;
+                if m.literal == "dh" {
+                    Modifier::DropHighest(n)
                 } else {
-                    Modifier::Multiply(self.digits()?)
+                    Modifier::DropLowest(n)
                 }
             }
-            Some('/') if self.at("//") => {
-                self.pos += 2;
-                Modifier::IntegerDivide(self.positive("a divisor")?)
+            Rule::AltReroll => {
+                let c = self.operand(m, Self::bare_condition)?;
+                let c = c.map_or_else(lowest, Ok)?;
+                if m.literal == "rr" {
+                    Modifier::Reroll {
+                        conditions: vec![c],
+                        limit: None,
+                    }
+                } else {
+                    Modifier::RerollOnce(vec![c])
+                }
             }
-            Some('%') => {
-                self.pos += 1;
-                Modifier::Modulo(self.positive("a divisor")?)
+            Rule::AltX => {
+                let c = self.operand(m, Self::bare_condition)?;
+                match c {
+                    None => Modifier::Explode(None),
+                    Some(c) => {
+                        exact_face(die, c)?;
+                        Modifier::Explode(Some(vec![c]))
+                    }
+                }
             }
-            Some('#') => {
-                self.pos += 1;
-                Modifier::Count(self.condition_block()?)
+            Rule::AltXOnce => {
+                let c = self.operand(m, Self::bare_condition)?;
+                Modifier::ExplodeOnce(c.map(|c| vec![c]))
             }
-            Some('c') => {
-                if self.at("c{") {
-                    self.pos += 1;
-                    Modifier::Cap(self.condition_block()?)
-                } else if self.eat("cs") {
-                    let c = self.bare_condition()?;
-                    let condition = c.map_or_else(|| target(die, &Target::Highest), Ok)?;
+            Rule::AltXLimit => self.operand(m, |p| {
+                let limit = p.digits()?;
+                let c = p.condition()?;
+                exact_face(die, c)?;
+                Ok(Modifier::ExplodeLimit {
+                    limit,
+                    conditions: Some(vec![c]),
+                })
+            })?,
+            Rule::AltClamp => {
+                let n = self.operand(m, Self::digits)?;
+                let op = if m.literal == "min" { Op::Lt } else { Op::Gt };
+                return Self::clamp(at, pending, Condition { op, value: n }, written);
+            }
+            Rule::AltCount => {
+                let c = self.operand(m, Self::bare_condition)?;
+                if m.literal == "cs" {
+                    let c = c.map_or_else(highest, Ok)?;
                     if pending.success_count.is_some() {
                         return Err(Error::invalid(
                             "a die expression takes one Count-family modifier",
                         ));
                     }
-                    pending.success_count = Some((expression.modifiers.len(), condition));
-                    Modifier::Count(vec![condition])
-                } else if self.eat("cf") {
-                    let c = self.bare_condition()?;
-                    Modifier::Count(vec![c.map_or_else(|| target(die, &Target::Lowest), Ok)?])
+                    pending.success_count = Some((at, c));
+                    Modifier::Count(vec![c])
                 } else {
-                    return Err(self.unexpected());
+                    Modifier::Count(vec![c.map_or_else(lowest, Ok)?])
                 }
             }
-            Some('v') if self.at("v{") => {
-                self.pos += 2;
-                let mut rules = vec![self.replacement()?];
-                while self.eat(",") {
-                    rules.push(self.replacement()?);
+            Rule::AltDeduct => {
+                let c = self.operand(m, Self::bare_condition)?;
+                let c = c.map_or_else(lowest, Ok)?;
+                if pending.deduct.is_some() {
+                    return Err(Error::invalid("Deduct Failures written twice"));
                 }
-                if !self.eat("}") {
-                    return Err(self.unexpected());
-                }
-                Modifier::Replace(rules)
+                pending.deduct = Some((at, c));
+                Modifier::DeductFailures(vec![c])
             }
-            Some('r') => {
-                if self.at("ro{") {
-                    self.pos += 2;
-                    Modifier::RerollOnce(self.condition_block()?)
-                } else if self.at("r{") {
-                    self.pos += 1;
-                    let conditions = self.condition_block()?;
-                    let limit = if self.at_digit() {
-                        Some(self.positive("a Reroll count")?)
-                    } else {
-                        None
-                    };
-                    Modifier::Reroll { conditions, limit }
-                } else if self.eat("rr") {
-                    let c = self.bare_condition()?;
-                    Modifier::Reroll {
-                        conditions: vec![c.map_or_else(|| target(die, &Target::Lowest), Ok)?],
-                        limit: None,
-                    }
-                } else {
-                    self.pos += 1;
-                    let c = self.bare_condition()?;
-                    Modifier::RerollOnce(vec![c.map_or_else(|| target(die, &Target::Lowest), Ok)?])
+            Rule::AltParity => Modifier::Count(parity(die, u64::from(m.literal == "odd"))?),
+            Rule::AltMs => {
+                let c = self.operand(m, Self::condition)?;
+                match c.op {
+                    Op::Lt | Op::Le => Modifier::MarginBelow(c.value),
+                    _ => Modifier::MarginOfSuccess(c.value),
                 }
             }
-            Some('w') => {
-                self.pos += 1;
-                Modifier::WildDie
+            Rule::AltSf => {
+                let c = self.operand(m, Self::bare_condition)?;
+                Modifier::SubtractFailures(vec![c.map_or_else(lowest, Ok)?])
             }
-            Some('u') => {
-                self.pos += 1;
-                let mut exempt = Vec::new();
-                if self.eat("{") {
-                    exempt.push(self.digits()?);
-                    while self.eat(",") {
-                        exempt.push(self.digits()?);
-                    }
-                    if !self.eat("}") {
-                        return Err(self.unexpected());
-                    }
-                }
-                Modifier::Unique(exempt)
-            }
-            Some('l') => {
-                self.pos += 1;
-                Modifier::DropLowest(self.count(1, None)?)
-            }
-            Some('h') => {
-                self.pos += 1;
-                Modifier::DropHighest(self.count(1, None)?)
-            }
-            Some('d') => {
-                if self.at("d{") {
-                    self.pos += 1;
-                    Modifier::DropIf(self.condition_block()?)
-                } else if self.eat("dh") {
-                    Modifier::DropHighest(self.count(1, None)?)
-                } else if self.eat("dl") {
-                    Modifier::DropLowest(self.count(1, None)?)
-                } else if self.eat("df") {
-                    let c = self.bare_condition()?;
-                    if pending.deduct.is_some() {
-                        return Err(Error::invalid("`df` written twice"));
-                    }
-                    pending.deduct = Some(c.map_or_else(|| target(die, &Target::Lowest), Ok)?);
-                    return Ok(None);
-                } else {
-                    self.pos += 1;
-                    Modifier::DropLowest(self.count(1, None)?)
-                }
-            }
-            Some('k') => {
-                self.pos += 1;
-                if self.eat("l") {
-                    Modifier::KeepLowest(self.count(1, Some("a Keep count"))?)
-                } else if self.eat("m") {
-                    Modifier::KeepMiddle(self.count(1, Some("a Keep count"))?)
-                } else {
-                    self.eat("h");
-                    Modifier::Keep(self.count(1, Some("a Keep count"))?)
-                }
-            }
-            Some('s') => {
-                if self.at("s{") {
-                    self.pos += 2;
-                    let at_least = self.digits()?;
-                    let botch = if self.eat(",") {
-                        Some(self.digits()?)
-                    } else {
-                        None
-                    };
-                    if !self.eat("}") {
-                        return Err(self.unexpected());
-                    }
-                    Modifier::CountSuccesses { at_least, botch }
-                } else if self.eat("sa") {
-                    Modifier::Sort(SortOrder::Ascending)
-                } else if self.eat("sd") {
-                    Modifier::Sort(SortOrder::Descending)
-                } else if self.at("sf") {
-                    return Err(Error::invalid(
-                        "Foundry's `sf` (subtract failures) has no RDN behavior",
-                    ));
-                } else {
-                    return Err(self.unexpected());
-                }
-            }
-            Some('f') if self.at("f{") => {
-                self.pos += 2;
-                let n = self.digits()?;
-                if !self.eat("}") {
-                    return Err(self.unexpected());
-                }
-                Modifier::CountFailures(n)
-            }
-            Some('m') => {
-                if self.at("ms{") {
-                    self.pos += 3;
-                    let n = self.digits()?;
-                    if !self.eat("}") {
-                        return Err(self.unexpected());
-                    }
-                    Modifier::MarginOfSuccess(n)
-                } else if self.eat("ms") {
-                    let c = self.condition()?;
-                    match c.op {
-                        Op::Bare | Op::Eq | Op::Ge | Op::Gt => Modifier::MarginOfSuccess(c.value),
-                        Op::Lt | Op::Le => {
-                            return Err(Error::invalid(
-                                "a margin counted down from the target has no RDN behavior",
-                            ));
-                        }
-                    }
-                } else if self.eat("min") {
-                    let n = self.digits()?;
-                    return Self::clamp(
-                        expression,
-                        pending,
-                        Condition {
-                            op: Op::Lt,
-                            value: n,
-                        },
-                    );
-                } else if self.eat("max") {
-                    let n = self.digits()?;
-                    return Self::clamp(
-                        expression,
-                        pending,
-                        Condition {
-                            op: Op::Gt,
-                            value: n,
-                        },
-                    );
-                } else {
-                    return Err(self.unexpected());
-                }
-            }
-            Some('x') => {
-                if self.misplaced_repeat() {
-                    return Err(Error::invalid("a repeat must come after the annotation"));
-                }
-                self.pos += 1;
-                if self.at("o") {
-                    return Err(Error::invalid(
-                        "Foundry's `xo` (explode once) has no RDN behavior",
-                    ));
-                }
-                if self.at_digit() {
-                    let save = self.pos;
-                    let _ = self.digits()?;
-                    if matches!(self.peek(), Some('<' | '>' | '=')) {
-                        return Err(Error::invalid(
-                            "Foundry's `xNc` (explode at most N times) has no RDN behavior",
-                        ));
-                    }
-                    self.pos = save;
-                }
-                match self.bare_condition()? {
-                    None => Modifier::Explode(None),
-                    Some(c) => {
-                        if matches!(c.op, Op::Bare | Op::Eq) {
-                            let Some(sides) = die.numbered_sides() else {
-                                return Err(Error::invalid(
-                                    "an `x` face needs a die whose faces run 1 to S",
-                                ));
-                            };
-                            if c.value < 1 || c.value > sides {
-                                return Err(Error::invalid(format!(
-                                    "`x{}` names no face of a {sides}-sided die",
-                                    c.value
-                                )));
-                            }
-                        }
-                        Modifier::Explode(Some(vec![c]))
-                    }
-                }
-            }
-            Some('e') if self.eat("even") => Modifier::Count(parity(die, 0)?),
-            Some('o') if self.eat("odd") => Modifier::Count(parity(die, 1)?),
-            _ => return Err(self.unexpected()),
+            other => unreachable!("{other:?} is not a modifier"),
         };
-        Ok(Some(m))
+        Ok(Some(modifier))
+    }
+
+    fn optional_block(&mut self) -> Result<Option<Vec<Condition>>, Error> {
+        if self.peek() == Some('{') {
+            Ok(Some(self.condition_block()?))
+        } else {
+            Ok(None)
+        }
     }
 
     /// `min` and `max` together are one Cap, in either order (Section 8.9).
+    /// `written` holds the modifiers read so far: a pool-phase modifier between `min`
+    /// and `max` would split the one Cap they make (Section 6.9, split repeats).
     fn clamp(
-        expression: &DieExpression,
+        at: usize,
         pending: &mut Pending,
         c: Condition,
+        written: &[Modifier],
     ) -> Result<Option<Modifier>, Error> {
         match &mut pending.clamp {
             None => {
-                pending.clamp = Some((expression.modifiers.len(), vec![c]));
+                pending.clamp = Some((at, vec![c]));
                 Ok(Some(Modifier::Cap(vec![c])))
             }
-            Some((_, conditions)) if conditions.len() == 1 && conditions[0].op != c.op => {
+            Some((first, conditions)) if conditions.len() == 1 && conditions[0].op != c.op => {
+                if let Some(between) = written[*first + 1..].iter().find(|m| pool_phase(m)) {
+                    return Err(Error::invalid(format!(
+                        "{} between `min` and `max`, which make one Cap (Section 6.9)",
+                        between.kind().name()
+                    )));
+                }
                 conditions.push(c);
                 Ok(None)
             }
@@ -850,16 +1259,9 @@ impl Parser {
 
     /// One Replace rule: `[replace-op] non-neg-integer "=" non-neg-integer`.
     fn replacement(&mut self) -> Result<Replacement, Error> {
-        let op = if self.eat(">=") {
-            Op::Ge
-        } else if self.eat("<=") {
-            Op::Le
-        } else if self.eat(">") {
-            Op::Gt
-        } else if self.eat("<") {
-            Op::Lt
-        } else {
-            Op::Bare
+        let op = match self.op() {
+            Op::Eq => return Err(self.unexpected()),
+            op => op,
         };
         let from = Condition {
             op,
@@ -874,61 +1276,112 @@ impl Parser {
         })
     }
 
-    /// Writes the Foundry spellings that span the expression back into it.
+    /// Writes the alternative spellings that span the expression back into it.
     fn settle(expression: &mut DieExpression, pending: Pending) -> Result<(), Error> {
         if let Some((index, conditions)) = pending.clamp {
             expression.modifiers[index] = Modifier::Cap(conditions);
         }
-        match (pending.success_count, pending.deduct) {
-            (_, None) => Ok(()),
-            (None, Some(_)) => Err(Error::invalid(
-                "`df` deducts from a `cs` in the same die expression",
-            )),
-            (Some((index, success)), Some(failure)) => {
-                let sides = expression.die.numbered_sides();
-                let at_least = match (success.op, sides) {
-                    (Op::Ge, _) => Some(success.value),
-                    (Op::Gt, _) => success.value.checked_add(1),
-                    (Op::Bare | Op::Eq, Some(s)) if success.value == s => Some(s),
-                    _ => None,
-                };
-                let botch = match failure.op {
-                    Op::Le => Some(failure.value),
-                    Op::Lt => failure.value.checked_sub(1),
-                    Op::Bare | Op::Eq if failure.value == 1 => Some(1),
-                    _ => None,
-                };
-                let (Some(at_least), Some(botch)) = (at_least, botch) else {
-                    return Err(Error::invalid(
-                        "`df` pairs only with an at-or-above `cs` and an at-or-below `df`",
-                    ));
-                };
-                expression.modifiers[index] = Modifier::CountSuccesses {
-                    at_least,
-                    botch: Some(botch),
-                };
-                Ok(())
-            }
+        let (Some((index, success)), Some((deduct_at, failure))) =
+            (pending.success_count, pending.deduct)
+        else {
+            return Ok(());
+        };
+        let sides = expression.die.numbered_sides();
+        let at_least = match (success.op, sides) {
+            (Op::Ge, _) => Some(success.value),
+            (Op::Gt, _) => success.value.checked_add(1),
+            (Op::Bare | Op::Eq, Some(s)) if success.value == s => Some(s),
+            _ => None,
+        };
+        let botch = match failure.op {
+            Op::Le => Some(failure.value),
+            Op::Lt => failure.value.checked_sub(1),
+            Op::Bare | Op::Eq if failure.value == 1 => Some(1),
+            _ => None,
+        };
+        let (Some(at_least), Some(botch)) = (at_least, botch) else {
+            return Err(Error::invalid(
+                "`df` pairs only with an at-or-above `cs` and an at-or-below `df` (Section 8.9)",
+            ));
+        };
+        expression.modifiers[index] = Modifier::CountSuccesses {
+            at_least,
+            botch: Some(botch),
+        };
+        expression.modifiers.remove(deduct_at);
+        Ok(())
+    }
+}
+
+/// Calls `f` on every die expression, in written order.
+fn walk_dice(
+    e: &mut Expr,
+    f: &mut dyn FnMut(&mut DieExpression) -> Result<(), Error>,
+) -> Result<(), Error> {
+    match e {
+        Expr::Dice(d) => f(d),
+        Expr::Number(_) => Ok(()),
+        Expr::Paren(e) | Expr::Negate(e) | Expr::MultiplyTotal { inner: e, .. } => walk_dice(e, f),
+        Expr::Group(g) => g.members.iter_mut().try_for_each(|m| walk_dice(m, f)),
+        Expr::Binary { left, right, .. } => {
+            walk_dice(left, f)?;
+            walk_dice(right, f)
         }
     }
 }
 
-enum Next {
-    Expression(Sign),
-    Repeats,
-    End,
+/// An `x` with an exact face names a face from 1 to S (Section 8.9).
+fn exact_face(die: &Die, c: Condition) -> Result<(), Error> {
+    if !matches!(c.op, Op::Bare | Op::Eq) {
+        return Ok(());
+    }
+    // Only a die of S sides numbered 1 to S has the range to check (Section 8.9).
+    let Some(sides) = die.numbered_sides() else {
+        return Ok(());
+    };
+    if c.value < 1 || c.value > sides {
+        return Err(Error::invalid(format!(
+            "`x{}` names no face of a {sides}-sided die",
+            c.value
+        )));
+    }
+    Ok(())
 }
 
+/// The rules of a pool group (Section 8.10, P5, P8).
+fn check_group(g: &PoolGroup) -> Result<(), Error> {
+    let members = g.members.len() as u64;
+    let counts = g
+        .modifiers
+        .iter()
+        .filter(|m| matches!(m, Modifier::Count(_)))
+        .count();
+    if counts > 1 {
+        return Err(Error::invalid("a pool group takes one Count"));
+    }
+    for m in &g.modifiers {
+        if let Modifier::Keep(n) | Modifier::KeepLowest(n) = m {
+            if *n == 0 || *n > members {
+                return Err(Error::invalid(format!(
+                    "Keep {n} of a pool group of {members}: keep at least 1 and at most its members"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
 enum Target {
     Lowest,
     Highest,
 }
 
-/// The target a Foundry spelling with no condition takes from the die (Section 8.9).
-fn target(die: &Die, target: &Target) -> Result<Condition, Error> {
+/// The target an alternative spelling with no condition takes from the die (Section 8.9).
+fn target(die: &Die, target: Target) -> Result<Condition, Error> {
     let Some(sides) = die.numbered_sides() else {
         return Err(Error::invalid(
-            "a Foundry spelling with no condition needs a die whose faces run 1 to S",
+            "an alternative spelling with no condition needs a die whose faces run 1 to S",
         ));
     };
     let value = match target {
@@ -979,6 +1432,7 @@ pub(crate) fn face_values(die: &Die) -> Option<Vec<i64>> {
             range(1, i64::try_from(*sides).ok()?)
         }
         Die::Percentile { .. } => range(1, 100),
+        Die::Coin { .. } => range(0, 1),
         Die::Fate { extent, .. } => range(-i64::from(*extent), i64::from(*extent)),
         Die::ZeroBias { sides, .. } => range(0, i64::try_from(*sides).ok()? - 1),
         Die::Custom {
@@ -1004,6 +1458,7 @@ fn distinct_faces(die: &Die) -> Option<u64> {
         | Die::Draw { sides, .. }
         | Die::ZeroBias { sides, .. } => Some(*sides),
         Die::Percentile { .. } => Some(100),
+        Die::Coin { .. } => Some(2),
         Die::Fate { extent, .. } => Some(2 * u64::from(*extent) + 1),
         Die::Custom { .. } => face_values(die).map(|v| v.len() as u64),
     }
@@ -1012,8 +1467,6 @@ fn distinct_faces(die: &Die) -> Option<u64> {
 /// A modifier's identity for the repeat rules of Section 6.9 (P6).
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum Family {
-    Plus,
-    Minus,
     MarginOfSuccess,
     DropLowest,
     DropHighest,
@@ -1025,8 +1478,6 @@ enum Family {
 fn family(m: &Modifier) -> Family {
     use crate::classify::ModifierKind as K;
     match m {
-        Modifier::Plus(_) => Family::Plus,
-        Modifier::Minus(_) => Family::Minus,
         Modifier::MarginOfSuccess(_) => Family::MarginOfSuccess,
         Modifier::DropLowest(_) => Family::DropLowest,
         Modifier::DropHighest(_) => Family::DropHighest,
@@ -1037,7 +1488,10 @@ fn family(m: &Modifier) -> Family {
         Modifier::KeepLowest(_) => Family::Other(K::Keep),
         // Reroll Once is Reroll (6.7.3): one Reroll per die expression.
         Modifier::RerollOnce(_) => Family::Other(K::Reroll),
-        Modifier::CountSuccesses { .. } | Modifier::CountFailures(_) => Family::Other(K::Count),
+        Modifier::CountSuccesses { .. }
+        | Modifier::CountFailures(_)
+        | Modifier::SubtractFailures(_)
+        | Modifier::DeductFailures(_) => Family::Other(K::Count),
         other => Family::Other(other.kind()),
     }
 }
@@ -1057,10 +1511,8 @@ fn is_flag(m: &Modifier) -> bool {
 }
 
 /// Modifiers whose order among themselves does not change a roll, so one may come
-/// between the other's repeats: Plus, Minus and Margin of Success add up (6.9), and
-/// positional drops remove the same dice in any order.
+/// between the other's repeats: positional drops remove the same dice in any order.
 fn commutes(a: Family, b: Family) -> bool {
-    let additive = |f| matches!(f, Family::Plus | Family::Minus | Family::MarginOfSuccess);
     let positional = |f| {
         matches!(
             f,
@@ -1069,7 +1521,7 @@ fn commutes(a: Family, b: Family) -> bool {
                 | Family::Other(crate::classify::ModifierKind::KeepMiddle)
         )
     };
-    (additive(a) && additive(b)) || (positional(a) && positional(b))
+    positional(a) && positional(b)
 }
 
 fn pool_phase(m: &Modifier) -> bool {
@@ -1114,6 +1566,11 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
             matches!(
                 m,
                 Modifier::Explode(None)
+                    | Modifier::ExplodeOnce(None)
+                    | Modifier::ExplodeLimit {
+                        conditions: None,
+                        ..
+                    }
                     | Modifier::Compound(Depth::Unlimited | Depth::Rolls(_))
                     | Modifier::Penetrate(Depth::Unlimited | Depth::Rolls(_))
                     | Modifier::ExplodeSequence(_)
@@ -1146,21 +1603,20 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
         }
     }
 
-    // Arithmetic last (6.9).
-    if let Some(first) = mods.iter().position(|m| m.kind().is_arithmetic()) {
-        if let Some(m) = mods[first..].iter().find(|m| !m.kind().is_arithmetic()) {
-            return Err(Error::invalid(format!(
-                "{} written after arithmetic: arithmetic comes last",
-                m.kind().name()
-            )));
-        }
-    }
-
     // Count: one per die expression, no Margin of Success before it, no overlap (6.6.2, 6.9).
     let counts: Vec<usize> = mods
         .iter()
         .enumerate()
-        .filter(|(_, m)| matches!(m.kind(), K::Count | K::CountSuccesses | K::CountFailures))
+        .filter(|(_, m)| {
+            matches!(
+                m.kind(),
+                K::Count
+                    | K::CountSuccesses
+                    | K::CountFailures
+                    | K::SubtractFailures
+                    | K::DeductFailures
+            )
+        })
         .map(|(i, _)| i)
         .collect();
     if counts.len() > 1 {
@@ -1171,10 +1627,10 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
     if let Some(&at) = counts.first() {
         if mods[..at]
             .iter()
-            .any(|m| matches!(m, Modifier::MarginOfSuccess(_)))
+            .any(|m| matches!(m, Modifier::MarginOfSuccess(_) | Modifier::MarginBelow(_)))
         {
             return Err(Error::invalid(
-                "a Margin of Success before a Count would be lost",
+                "a Margin of Success or Margin Below before a Count would be lost",
             ));
         }
         check_count(&count_conditions(&mods[at]))?;
@@ -1298,11 +1754,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
         let n = &mods[j];
         let repeats = matches!(
             f,
-            Family::Plus
-                | Family::Minus
-                | Family::MarginOfSuccess
-                | Family::DropLowest
-                | Family::DropHighest
+            Family::MarginOfSuccess | Family::DropLowest | Family::DropHighest
         ) || (is_flag(m) && m == n);
         if !repeats {
             return Err(Error::invalid(format!("{} written twice", m.kind().name())));
@@ -1394,7 +1846,13 @@ fn check_count(conditions: &[Condition]) -> Result<(), Error> {
 
 /// Rules across the whole notation (Sections 8.7, 9.4).
 fn check_notation(n: &Notation, limits: Limits) -> Result<(), Error> {
-    let strings = n.expressions.iter().any(|e| {
+    let dice = n.dice();
+    if dice.is_empty() {
+        return Err(Error::invalid(
+            "a notation holds at least one die (Section 8.7)",
+        ));
+    }
+    let strings = dice.iter().any(|e| {
         matches!(
             e.die,
             Die::Custom {
@@ -1403,9 +1861,9 @@ fn check_notation(n: &Notation, limits: Limits) -> Result<(), Error> {
             }
         )
     });
-    if strings && (n.expressions.len() > 1 || !n.repeats.is_empty()) {
+    if strings && (!matches!(n.expression, Expr::Dice(_)) || !n.repeats.is_empty()) {
         return Err(Error::invalid(
-            "a die with string faces has no total to share with another die expression or a repeat",
+            "a die with string faces has no total, so nothing else may join it (Section 8.7)",
         ));
     }
     let evaluations = n
@@ -1414,8 +1872,7 @@ fn check_notation(n: &Notation, limits: Limits) -> Result<(), Error> {
         .try_fold(1u64, |a, &r| a.checked_mul(r))
         .filter(|&e| e <= MAX_EVALUATIONS)
         .ok_or_else(|| Error::limit(format!("more than {MAX_EVALUATIONS} evaluations")))?;
-    let per_evaluation = n
-        .expressions
+    let per_evaluation = dice
         .iter()
         .fold(0u64, |a, e| a.saturating_add(e.die.quantity()));
     if per_evaluation.saturating_mul(evaluations) > limits.die_rolls {

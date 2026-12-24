@@ -1,6 +1,6 @@
-//! RANDSUM Dice Notation (RDN) 0.10.0 in Rust.
+//! RANDSUM Dice Notation (RDN) 0.11.0 in Rust.
 //!
-//! Written from the specification at <https://notation.randsum.dev/v/0.10.0/>
+//! Written from the specification at <https://notation.randsum.dev/v/0.11.0/>
 //! and checked by its conformance vectors.
 //!
 //! ```
@@ -14,6 +14,7 @@ mod classify;
 mod display;
 mod error;
 mod eval;
+mod lexicon;
 mod model;
 mod parse;
 pub mod random;
@@ -22,22 +23,22 @@ pub use classify::{Channel, ModifierKind, Stage, Status, Verb};
 pub use error::{Error, ErrorKind};
 pub use eval::{Evaluation, ExpressionRoll, Limits, Roll, Value};
 pub use model::{
-    Condition, CustomFaces, Depth, Die, DieExpression, Modifier, Notation, Op, Replacement, Sign,
-    SortOrder,
+    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
+    PoolGroup, Replacement, SortOrder,
 };
 
 use random::{DieSource, SystemRandom};
 
 /// The version of the specification this crate implements.
-pub const SPEC_VERSION: &str = "0.10.0";
+pub const SPEC_VERSION: &str = "0.11.0";
 
 /// This crate's conformance claim (Section 10.6).
-pub const CONFORMANCE: &str = "RDN 0.10.0 Level 4 (Full) conformant";
+pub const CONFORMANCE: &str = "RDN 0.11.0 Level 4 (Full) conformant";
 
 /// Parses and validates `notation` without rolling it.
 ///
 /// # Errors
-/// When the notation is not valid RDN 0.10.0 or passes the default [`Limits`].
+/// When the notation is not valid RDN 0.11.0 or passes the default [`Limits`].
 pub fn parse(notation: &str) -> Result<Notation, Error> {
     parse_with(notation, Limits::default())
 }

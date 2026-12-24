@@ -1,4 +1,4 @@
-//! The RDN 0.10.0 conformance vectors (spec Section 11.3), replayed in-process.
+//! The RDN 0.11.0 conformance vectors (spec Section 11.3), replayed in-process.
 //! CI also runs them through the `rdn-conformance` runner and `rdn-adapter`.
 
 mod support;
@@ -17,7 +17,7 @@ const FURTHER: [&str; 5] = [
 ];
 
 fn file() -> Json {
-    serde_json::from_str(include_str!("../spec/vectors/v0.10.0.json"))
+    serde_json::from_str(include_str!("../spec/vectors/v0.11.0.json"))
         .expect("the vectors file is JSON")
 }
 
@@ -86,7 +86,7 @@ fn judge(vector: &Json) -> Option<String> {
 #[test]
 fn the_vectors_file_holds_numbered_vectors() {
     let file = file();
-    assert_eq!(file["specVersion"], "0.10.0");
+    assert_eq!(file["specVersion"], "0.11.0");
     for v in file["vectors"].as_array().unwrap() {
         assert!(
             v["id"].is_u64() && v["notation"].is_string() && v["category"].is_string(),
@@ -118,7 +118,7 @@ fn every_vector_passes() {
     );
 }
 
-/// [11.3#23] [10#2] [10.6#1] [10.6#5] Each level's vectors pass, so the crate claims Level 4.
+/// [11.3#23] [10#2] [10.6#1] [10.6#5] [10.6#2] [10.6#7] [10.6#4] [10.6#6] Each level's vectors pass, so the crate claims Level 4.
 #[test]
 fn every_level_is_reached() {
     let file = file();
@@ -133,10 +133,10 @@ fn every_level_is_reached() {
             assert_eq!(judge(v), None, "level {level} vector {id}");
         }
     }
-    assert_eq!(randsum::CONFORMANCE, "RDN 0.10.0 Level 4 (Full) conformant");
+    assert_eq!(randsum::CONFORMANCE, "RDN 0.11.0 Level 4 (Full) conformant");
 }
 
-/// [11.3#6] [11.3#7] [11.3#14] Seed values feed the die expressions in written order, and the pools join in that order.
+/// [11.3#6] [11.3#7] Seed values feed the die expressions in written order, and the pools join in that order.
 #[test]
 fn seeds_feed_the_die_expressions_in_order() {
     let out = support::rolled("2d6+1d8", &[3, 4, 8]);
@@ -211,13 +211,13 @@ fn unseeded_vectors_pass_at_random() {
     }
 }
 
-/// [11.3#2] [11.3#3] [11.3#24] The vectors file is the one served for this version, with its schema beside it.
+/// [11.3#3] [11.3#24] The vectors file is the one served for this version, with its schema beside it.
 #[test]
 fn the_vectors_file_is_the_served_one() {
     let file = file();
     assert_eq!(
         file["$id"],
-        "https://notation.randsum.dev/conformance/v0.10.0.json"
+        "https://notation.randsum.dev/conformance/v0.11.0.json"
     );
     assert_eq!(
         file["$schema"],

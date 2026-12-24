@@ -1,16 +1,20 @@
-//! The shared claim tests of RDN 0.10.0 (`spec/claims/v0.10.0.json`), replayed
+//! The shared claim tests of RDN 0.11.0 (`spec/claims/v0.11.0.json`), replayed
 //! in-process. CI also runs them through `rdn-conformance --require-claims`.
 //!
 //! Each test names the spec claims it backs; `tests/coverage.rs` counts a claim
 //! as tested when a shared test or a test in this crate cites it.
+
+mod support;
 
 use randsum::random::Replay;
 use randsum::{Roll, Value};
 use serde_json::Value as Json;
 
 fn file() -> Json {
-    serde_json::from_str(include_str!("../spec/claims/v0.10.0.json"))
-        .expect("the claims file is JSON")
+    serde_json::from_str(&support::lone_surrogates(include_str!(
+        "../spec/claims/v0.11.0.json"
+    )))
+    .expect("the claims file is JSON")
 }
 
 /// The rolls, one queue in draw order; a `[value, sides]` pair gives its value.
@@ -37,7 +41,10 @@ fn json(v: &Value) -> Json {
 }
 
 /// Each evaluation's pools, joined, and its total.
-fn evaluations(roll: &Roll) -> Vec<(Vec<Json>, Json)> {
+type Outcome = Vec<(Vec<Json>, Json)>;
+
+/// Each evaluation's pools, joined, and its total.
+fn evaluations(roll: &Roll) -> Outcome {
     roll.evaluations
         .iter()
         .map(|e| {
@@ -139,7 +146,7 @@ fn judge(test: &Json) -> Option<String> {
                 .iter()
                 .filter_map(Json::as_str)
                 .collect();
-            let outcomes: Vec<Option<Vec<(Vec<Json>, Json)>>> = notations
+            let outcomes: Vec<Option<Outcome>> = notations
                 .iter()
                 .map(|n| replayed(n, queue(test)).0.ok().map(|r| evaluations(&r)))
                 .collect();
@@ -157,7 +164,7 @@ fn judge(test: &Json) -> Option<String> {
 fn every_shared_claim_test_passes() {
     let file = file();
     let Some(tests) = file.get("tests").and_then(Json::as_array) else {
-        panic!("spec/claims/v0.10.0.json has no tests: run scripts/sync-spec.sh");
+        panic!("spec/claims/v0.11.0.json has no tests: run scripts/sync-spec.sh");
     };
     let failures: Vec<String> = tests
         .iter()

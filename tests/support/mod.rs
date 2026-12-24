@@ -1,7 +1,7 @@
 //! Helpers for the tests that back the spec's claims.
 //!
 //! A test cites each claim it checks as `[6.5.2#4]` in its doc comment.
-//! `spec/claims/v0.10.0.json` lists every claim of RDN 0.10.0, and
+//! `spec/claims/v0.11.0.json` lists every claim of RDN 0.11.0, and
 //! `tests/coverage.rs` fails on any claim that no test cites.
 #![allow(dead_code)]
 
@@ -142,7 +142,7 @@ pub fn same_notation(a: &str, b: &str) {
 
 /// The modifier kinds of the first die expression, in written order.
 pub fn kinds(notation: &str) -> Vec<randsum::ModifierKind> {
-    accepted(notation).expressions[0]
+    accepted(notation).dice()[0]
         .modifiers
         .iter()
         .map(randsum::Modifier::kind)
@@ -151,5 +151,47 @@ pub fn kinds(notation: &str) -> Vec<randsum::ModifierKind> {
 
 /// The spec text.
 pub fn spec() -> &'static str {
-    include_str!("../../spec/v0.10.0.md")
+    include_str!("../../spec/v0.11.0.md")
+}
+
+/// As in the adapter: JSON can escape an unpaired surrogate (`"\ud800"`), which no Rust string holds.
+/// Each one becomes U+FFFF, a noncharacter that notation rejects as it must reject
+/// the surrogate (Section 8).
+pub fn lone_surrogates(line: &str) -> String {
+    let hex = |s: &str| u16::from_str_radix(s, 16).ok();
+    let escape_at = |b: &[u8], i: usize| -> Option<u16> {
+        (b.get(i) == Some(&b'\\') && b.get(i + 1) == Some(&b'u'))
+            .then(|| line.get(i + 2..i + 6).and_then(hex))
+            .flatten()
+    };
+    let b = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' {
+            if let Some(unit) = escape_at(b, i) {
+                let pair = (0xD800..0xDC00).contains(&unit)
+                    && escape_at(b, i + 6).is_some_and(|low| (0xDC00..0xE000).contains(&low));
+                if pair {
+                    out.push_str(&line[i..i + 12]);
+                    i += 12;
+                } else if (0xD800..0xE000).contains(&unit) {
+                    out.push_str("\\uFFFF");
+                    i += 6;
+                } else {
+                    out.push_str(&line[i..i + 6]);
+                    i += 6;
+                }
+                continue;
+            }
+            // Any other escape: copy it whole, so `\\u` is not read as an escape.
+            out.push_str(&line[i..(i + 2).min(b.len())]);
+            i += 2;
+            continue;
+        }
+        let c = line[i..].chars().next().unwrap_or_default();
+        out.push(c);
+        i += c.len_utf8().max(1);
+    }
+    out
 }

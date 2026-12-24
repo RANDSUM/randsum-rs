@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# Copies the RDN spec, its conformance vectors and its claim suite from the
-# specification repository into spec/, and records the commit they came from.
+# Copies the RDN spec, its conformance vectors, claim suite and lexicon from
+# the published @randsum/notation-spec package into spec/.
 #
-#   scripts/sync-spec.sh            # from main
-#   scripts/sync-spec.sh <ref>      # from a branch, tag or commit
+#   scripts/sync-spec.sh            # the version pinned below
+#   scripts/sync-spec.sh 0.6.0      # another package version
 set -euo pipefail
 
-repo="${RDN_SPEC_REPO:-RANDSUM/notation-spec}"
-ref="${1:-main}"
-version="0.10.0"
+package="${1:-0.5.0}"
+version="0.11.0"
 root="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 
-fetch() { # <path in the spec repo> <path here>
-  gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$1?ref=$ref" > "$root/$2.tmp"
-  mv "$root/$2.tmp" "$root/$2"
-}
+(cd "$work" && npm pack --silent "@randsum/notation-spec@$package" > /dev/null && tar xzf ./*.tgz)
+from="$work/package"
 
-mkdir -p "$root/spec/vectors" "$root/spec/claims"
-fetch "spec/v$version.md" "spec/v$version.md"
-fetch "spec/LICENSE.md" "spec/LICENSE.md"
-fetch "vectors/v$version.json" "spec/vectors/v$version.json"
-fetch "claims/v$version.json" "spec/claims/v$version.json"
-gh api "repos/$repo/commits/$ref" --jq '.sha' | sed "s|^|$repo@|" > "$root/spec/SOURCE"
+rm -rf "$root/spec"
+mkdir -p "$root/spec/vectors" "$root/spec/claims" "$root/spec/lexicon"
+cp "$from/spec/v$version.md" "$from/spec/LICENSE.md" "$root/spec/"
+cp "$from/vectors/v$version.json" "$root/spec/vectors/"
+cp "$from/claims/v$version.json" "$root/spec/claims/"
+cp "$from/lexicon/v$version.json" "$root/spec/lexicon/"
+echo "@randsum/notation-spec@$package (RDN $version)" > "$root/spec/SOURCE"
 echo "spec/ now matches $(cat "$root/spec/SOURCE"); run cargo test"

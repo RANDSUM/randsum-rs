@@ -2,7 +2,8 @@
 
 use crate::error::Error;
 use crate::model::{
-    Condition, CustomFaces, Depth, Die, DieExpression, Modifier, Notation, Op, Sign, SortOrder,
+    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
+    PoolGroup, SortOrder,
 };
 use crate::parse::{STANDARD_SIZES, count_conditions};
 use crate::random::{DieSource, Faces};
@@ -19,11 +20,9 @@ pub enum Value {
 /// One die expression's result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpressionRoll {
-    /// The sign that joins it to the notation.
-    pub sign: Sign,
     /// The pool after every modifier, Sort included.
     pub pool: Vec<Value>,
-    /// Its total before its sign is applied; `None` for string faces.
+    /// Its total, before any arithmetic around it; `None` for string faces.
     pub total: Option<i64>,
     /// Its annotation.
     pub annotation: Option<String>,
@@ -32,9 +31,9 @@ pub struct ExpressionRoll {
 /// One evaluation of a notation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evaluation {
-    /// Each die expression's result, in written order.
+    /// Each die expression's result, in written order, pool group members included.
     pub expressions: Vec<ExpressionRoll>,
-    /// The signed sum of the die expressions' totals; `None` for string faces.
+    /// The value of the whole expression; `None` for string faces.
     pub total: Option<i64>,
 }
 
@@ -155,21 +154,7 @@ pub(crate) fn evaluate(
     let mut evaluations = Vec::new();
     for _ in 0..notation.evaluations() {
         let mut expressions = Vec::new();
-        let mut total = Some(0i64);
-        for e in &notation.expressions {
-            let result = roller.expression(e)?;
-            total = match (total, result.total) {
-                (Some(t), Some(x)) => Some(
-                    match e.sign {
-                        Sign::Plus => t.checked_add(x),
-                        Sign::Minus => t.checked_sub(x),
-                    }
-                    .ok_or_else(overflow)?,
-                ),
-                _ => None,
-            };
-            expressions.push(result);
-        }
+        let total = roller.value(&notation.expression, &mut expressions)?;
         evaluations.push(Evaluation { expressions, total });
     }
     Ok(Roll { evaluations })
@@ -218,6 +203,87 @@ struct Roller<'a> {
 }
 
 impl Roller<'_> {
+    /// The value of `e`, its operands taken in written order (Section 8.7).
+    fn value(&mut self, e: &Expr, out: &mut Vec<ExpressionRoll>) -> Result<Option<i64>, Error> {
+        Ok(match e {
+            Expr::Dice(d) => {
+                let roll = self.expression(d)?;
+                let total = roll.total;
+                out.push(roll);
+                total
+            }
+            Expr::Number(n) => Some(to_i64(*n)?),
+            Expr::Paren(inner) => self.value(inner, out)?,
+            Expr::Negate(inner) => match self.value(inner, out)? {
+                Some(v) => Some(v.checked_neg().ok_or_else(overflow)?),
+                None => None,
+            },
+            Expr::MultiplyTotal { inner, factor } => match self.value(inner, out)? {
+                Some(v) => Some(v.checked_mul(to_i64(*factor)?).ok_or_else(overflow)?),
+                None => None,
+            },
+            Expr::Binary { op, left, right } => {
+                let a = self.value(left, out)?;
+                let b = self.value(right, out)?;
+                let (Some(a), Some(b)) = (a, b) else {
+                    return Ok(None);
+                };
+                if matches!(op, BinaryOp::Divide | BinaryOp::Remainder) && b == 0 {
+                    return Err(Error::evaluation(
+                        "a divisor that evaluates to 0 (Section 9.5)",
+                    ));
+                }
+                Some(
+                    match op {
+                        BinaryOp::Add => a.checked_add(b),
+                        BinaryOp::Subtract => a.checked_sub(b),
+                        BinaryOp::Multiply => a.checked_mul(b),
+                        BinaryOp::Divide => a.checked_div(b),
+                        BinaryOp::Remainder => a.checked_rem(b),
+                    }
+                    .ok_or_else(overflow)?,
+                )
+            }
+            Expr::Group(g) => self.group(g, out)?,
+        })
+    }
+
+    /// A pool group: its members' totals, kept, dropped or counted (Section 8.10).
+    fn group(
+        &mut self,
+        g: &PoolGroup,
+        out: &mut Vec<ExpressionRoll>,
+    ) -> Result<Option<i64>, Error> {
+        let mut totals = Vec::new();
+        for m in &g.members {
+            let Some(v) = self.value(m, out)? else {
+                return Ok(None);
+            };
+            totals.push(v);
+        }
+        for m in &g.modifiers {
+            match m {
+                Modifier::Count(conditions) => {
+                    return Ok(Some(count(conditions, &totals).ok_or_else(overflow)?));
+                }
+                _ => self.pool_modifier(
+                    m,
+                    &Die::Standard {
+                        quantity: 1,
+                        sides: 1,
+                    },
+                    &mut totals,
+                )?,
+            }
+        }
+        Ok(Some(
+            totals
+                .iter()
+                .try_fold(0i64, |a, &v| a.checked_add(v))
+                .ok_or_else(overflow)?,
+        ))
+    }
+
     fn pick(&mut self, faces: Faces<'_>) -> Result<u64, Error> {
         self.draws += 1;
         if self.draws > self.limits.die_rolls {
@@ -248,6 +314,7 @@ impl Roller<'_> {
             | Die::Geometric { sides, .. }
             | Die::Draw { sides, .. } => self.range(1, to_i64(*sides)?),
             Die::Percentile { .. } => self.range(1, 100),
+            Die::Coin { .. } => self.range(0, 1),
             Die::Fate { extent, .. } => self.range(-i64::from(*extent), i64::from(*extent)),
             Die::ZeroBias { sides, .. } => self.range(0, to_i64(*sides)? - 1),
             Die::Custom {
@@ -304,7 +371,6 @@ impl Roller<'_> {
 
     fn expression(&mut self, e: &DieExpression) -> Result<ExpressionRoll, Error> {
         let result = |pool: Vec<Value>, total: Option<i64>| ExpressionRoll {
-            sign: e.sign,
             pool,
             total,
             annotation: e.annotation.clone(),
@@ -429,6 +495,41 @@ impl Roller<'_> {
                     for _ in 0..self.limits.explosions {
                         let v = self.one(die)?;
                         pool.push(v);
+                        if !trigger.fires(v) {
+                            break;
+                        }
+                    }
+                }
+            }
+            Modifier::ExplodeOnce(conditions) => {
+                let trigger = match conditions {
+                    Some(c) => Trigger::Conditions(c),
+                    None => maximum()?,
+                };
+                for i in 0..pool.len() {
+                    if trigger.fires(pool[i]) {
+                        let v = self.one(die)?;
+                        pool.push(v);
+                    }
+                }
+            }
+            Modifier::ExplodeLimit { limit, conditions } => {
+                let trigger = match conditions {
+                    Some(c) => Trigger::Conditions(c),
+                    None => maximum()?,
+                };
+                let mut added = 0;
+                'dice: for i in 0..pool.len() {
+                    if !trigger.fires(pool[i]) {
+                        continue;
+                    }
+                    for _ in 0..self.limits.explosions {
+                        if added == *limit {
+                            break 'dice;
+                        }
+                        let v = self.one(die)?;
+                        pool.push(v);
+                        added += 1;
                         if !trigger.fires(v) {
                             break;
                         }
@@ -565,16 +666,24 @@ fn drop_by_rank(pool: &mut Vec<i64>, n: u64, highest: bool) {
 }
 
 fn total_modifier(m: &Modifier, pool: &mut [i64], total: i64) -> Result<i64, Error> {
-    let n = |v: u64| to_i64(v);
     let t = match m {
         Modifier::Count(_) | Modifier::CountSuccesses { .. } | Modifier::CountFailures(_) => {
             count(&count_conditions(m), pool)
         }
-        Modifier::Multiply(v) | Modifier::MultiplyTotal(v) => total.checked_mul(n(*v)?),
-        Modifier::Plus(v) => total.checked_add(n(*v)?),
-        Modifier::Minus(v) | Modifier::MarginOfSuccess(v) => total.checked_sub(n(*v)?),
-        Modifier::IntegerDivide(v) => total.checked_div(n(*v)?),
-        Modifier::Modulo(v) => total.checked_rem(n(*v)?),
+        // Each failure counts as its negative value (6.6.7), or as -1 (6.6.8).
+        Modifier::SubtractFailures(c) | Modifier::DeductFailures(c) => {
+            let subtract = matches!(m, Modifier::SubtractFailures(_));
+            pool.iter().try_fold(0i64, |a, &v| {
+                let v = match (matches_any(c, v), subtract) {
+                    (false, _) => v,
+                    (true, true) => v.checked_neg()?,
+                    (true, false) => -1,
+                };
+                a.checked_add(v)
+            })
+        }
+        Modifier::MarginOfSuccess(v) => total.checked_sub(to_i64(*v)?),
+        Modifier::MarginBelow(v) => to_i64(*v)?.checked_sub(total),
         Modifier::Sort(order) => {
             match order {
                 SortOrder::Ascending => pool.sort_unstable(),

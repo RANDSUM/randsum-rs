@@ -54,189 +54,60 @@ pub enum Status {
     Directive,
 }
 
-/// Each modifier, alias and macro of RDN, and Sort (Appendix C).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[allow(missing_docs)]
-pub enum ModifierKind {
-    Cap,
-    Replace,
-    Reroll,
-    RerollOnce,
-    Explode,
-    Compound,
-    Penetrate,
-    ExplodeSequence,
-    Inflation,
-    Reduction,
-    WildDie,
-    Unique,
-    Drop,
-    Keep,
-    KeepMiddle,
-    Count,
-    CountSuccesses,
-    CountFailures,
-    Multiply,
-    Plus,
-    Minus,
-    MarginOfSuccess,
-    IntegerDivide,
-    Modulo,
-    Sort,
-    MultiplyTotal,
-}
+pub use crate::lexicon::ModifierKind;
+use crate::lexicon::RawStatus;
 
 impl ModifierKind {
-    /// Every kind, in the order of Appendix C.
-    pub const ALL: [ModifierKind; 26] = [
-        Self::Cap,
-        Self::Replace,
-        Self::Reroll,
-        Self::RerollOnce,
-        Self::Explode,
-        Self::Compound,
-        Self::Penetrate,
-        Self::ExplodeSequence,
-        Self::Inflation,
-        Self::Reduction,
-        Self::WildDie,
-        Self::Unique,
-        Self::Drop,
-        Self::Keep,
-        Self::KeepMiddle,
-        Self::Count,
-        Self::CountSuccesses,
-        Self::CountFailures,
-        Self::Multiply,
-        Self::Plus,
-        Self::Minus,
-        Self::MarginOfSuccess,
-        Self::IntegerDivide,
-        Self::Modulo,
-        Self::Sort,
-        Self::MultiplyTotal,
-    ];
-
-    /// The name the specification gives it.
+    /// The name the specification uses.
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Cap => "Cap",
-            Self::Replace => "Replace",
-            Self::Reroll => "Reroll",
-            Self::RerollOnce => "Reroll Once",
-            Self::Explode => "Explode",
-            Self::Compound => "Compound",
-            Self::Penetrate => "Penetrate",
-            Self::ExplodeSequence => "Explode Sequence",
-            Self::Inflation => "Inflation",
-            Self::Reduction => "Reduction",
-            Self::WildDie => "Wild Die",
-            Self::Unique => "Unique",
-            Self::Drop => "Drop",
-            Self::Keep => "Keep",
-            Self::KeepMiddle => "Keep Middle",
-            Self::Count => "Count",
-            Self::CountSuccesses => "Count Successes",
-            Self::CountFailures => "Count Failures",
-            Self::Multiply => "Multiply",
-            Self::Plus => "Plus",
-            Self::Minus => "Minus",
-            Self::MarginOfSuccess => "Margin of Success",
-            Self::IntegerDivide => "Integer Divide",
-            Self::Modulo => "Modulo",
-            Self::Sort => "Sort",
-            Self::MultiplyTotal => "Multiply Total",
-        }
+        self.feature().name
     }
 
-    /// Its derivation status.
+    /// Primitive, alias, macro or directive (Section 3.2).
     pub fn status(self) -> Status {
-        match self {
-            Self::RerollOnce => Status::Alias(Self::Reroll),
-            Self::Inflation | Self::Reduction => Status::Alias(Self::ExplodeSequence),
-            Self::Keep | Self::KeepMiddle => Status::Alias(Self::Drop),
-            Self::CountSuccesses | Self::CountFailures => Status::Alias(Self::Count),
-            Self::Minus | Self::MarginOfSuccess => Status::Alias(Self::Plus),
-            Self::MultiplyTotal => Status::Alias(Self::Multiply),
-            Self::WildDie => Status::Macro,
-            Self::Sort => Status::Directive,
-            _ => Status::Primitive,
+        match self.feature().status {
+            RawStatus::Primitive => Status::Primitive,
+            RawStatus::Alias(of) => Status::Alias(of),
+            RawStatus::Macro => Status::Macro,
+            RawStatus::Directive => Status::Directive,
         }
     }
 
-    /// Its stage.
+    /// The pipeline stage (Section 3.3).
     pub fn stage(self) -> Stage {
-        match self.priority() {
-            0..=39 => Stage::One,
-            40..=69 => Stage::Two,
-            _ => Stage::Three,
-        }
+        self.feature().stage
     }
 
-    /// Its verb; `None` for the Wild Die macro and for Sort.
+    /// The verb (Section 3.4); `None` for the macro and the directive.
     pub fn verb(self) -> Option<Verb> {
-        Some(match self {
-            Self::Cap => Verb::Clamp,
-            Self::Replace => Verb::Map,
-            Self::Reroll | Self::RerollOnce | Self::Unique => Verb::Substitute,
-            Self::Explode | Self::ExplodeSequence | Self::Inflation | Self::Reduction => {
-                Verb::Generate
-            }
-            Self::Compound | Self::Penetrate => Verb::Accumulate,
-            Self::Drop | Self::Keep | Self::KeepMiddle => Verb::Filter,
-            Self::Count | Self::CountSuccesses | Self::CountFailures => Verb::Reinterpret,
-            Self::Multiply
-            | Self::Plus
-            | Self::Minus
-            | Self::MarginOfSuccess
-            | Self::IntegerDivide
-            | Self::Modulo
-            | Self::MultiplyTotal => Verb::Scale,
-            Self::WildDie | Self::Sort => return None,
-        })
+        self.feature().verb
     }
 
-    /// Its channel. Sort is the one Stage 3 feature on the Pool channel.
+    /// The channel it writes (Section 3.5).
     pub fn channel(self) -> Channel {
-        if self.stage() == Stage::Three && self != Self::Sort {
-            Channel::Total
-        } else {
-            Channel::Pool
-        }
+        self.feature().channel
     }
 
-    /// Its priority label, which places it in its stage and does not order execution.
+    /// The priority label of Appendix A, which places it in its stage.
     pub fn priority(self) -> u8 {
-        match self {
-            Self::Cap => 10,
-            Self::Replace => 30,
-            Self::Reroll | Self::RerollOnce => 40,
-            Self::Explode => 50,
-            Self::Compound => 51,
-            Self::Penetrate => 52,
-            Self::ExplodeSequence | Self::Inflation | Self::Reduction => 53,
-            Self::WildDie => 55,
-            Self::Unique => 60,
-            Self::Drop | Self::KeepMiddle => 65,
-            Self::Keep => 66,
-            Self::Count | Self::CountSuccesses | Self::CountFailures => 80,
-            Self::Multiply => 85,
-            Self::Plus => 90,
-            Self::Minus | Self::MarginOfSuccess => 91,
-            Self::IntegerDivide => 93,
-            Self::Modulo => 94,
-            Self::Sort => 95,
-            Self::MultiplyTotal => 100,
-        }
+        self.feature().priority
     }
 
-    /// Whether it is a modifier: everything but Sort.
+    /// Whether it is a modifier: everything but Sort, which is a presentation directive.
     pub fn is_modifier(self) -> bool {
         self != Self::Sort
     }
 
-    /// Whether it is arithmetic: a Scale modifier other than Margin of Success (Section 6.9).
+    /// Whether it is arithmetic, written as an operator (Section 8.7).
     pub fn is_arithmetic(self) -> bool {
-        self.verb() == Some(Verb::Scale) && self != Self::MarginOfSuccess
+        matches!(
+            self,
+            Self::Plus
+                | Self::Minus
+                | Self::Multiply
+                | Self::IntegerDivide
+                | Self::Modulo
+                | Self::MultiplyTotal
+        )
     }
 }

@@ -112,6 +112,48 @@ fn respond(request: &Json) -> Json {
     Json::Object(out)
 }
 
+/// JSON can escape an unpaired surrogate (`"\ud800"`), which no Rust string holds.
+/// Each one becomes U+FFFF, a noncharacter that notation rejects as it must reject
+/// the surrogate (Section 8).
+fn lone_surrogates(line: &str) -> String {
+    let hex = |s: &str| u16::from_str_radix(s, 16).ok();
+    let escape_at = |b: &[u8], i: usize| -> Option<u16> {
+        (b.get(i) == Some(&b'\\') && b.get(i + 1) == Some(&b'u'))
+            .then(|| line.get(i + 2..i + 6).and_then(hex))
+            .flatten()
+    };
+    let b = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' {
+            if let Some(unit) = escape_at(b, i) {
+                let pair = (0xD800..0xDC00).contains(&unit)
+                    && escape_at(b, i + 6).is_some_and(|low| (0xDC00..0xE000).contains(&low));
+                if pair {
+                    out.push_str(&line[i..i + 12]);
+                    i += 12;
+                } else if (0xD800..0xE000).contains(&unit) {
+                    out.push_str("\\uFFFF");
+                    i += 6;
+                } else {
+                    out.push_str(&line[i..i + 6]);
+                    i += 6;
+                }
+                continue;
+            }
+            // Any other escape: copy it whole, so `\\u` is not read as an escape.
+            out.push_str(&line[i..(i + 2).min(b.len())]);
+            i += 2;
+            continue;
+        }
+        let c = line[i..].chars().next().unwrap_or_default();
+        out.push(c);
+        i += c.len_utf8().max(1);
+    }
+    out
+}
+
 fn main() -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
@@ -120,7 +162,7 @@ fn main() -> io::Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        let response = match serde_json::from_str::<Json>(&line) {
+        let response = match serde_json::from_str::<Json>(&lone_surrogates(&line)) {
             Ok(request) => respond(&request),
             Err(e) => json!({ "id": null, "error": format!("the request is not JSON: {e}") }),
         };

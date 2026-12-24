@@ -2,11 +2,11 @@
 
 use crate::classify::ModifierKind;
 
-/// A whole RDN string: one or more die expressions, then any repeats.
+/// A whole RDN string: an arithmetic expression, then any repeats.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notation {
-    /// The die expressions, in written order.
-    pub expressions: Vec<DieExpression>,
+    /// The expression.
+    pub expression: Expr,
     /// The repeat counts as written (`x2x3` is `[2, 3]`); empty when not repeated.
     pub repeats: Vec<u64>,
 }
@@ -16,25 +16,97 @@ impl Notation {
     pub fn evaluations(&self) -> u64 {
         self.repeats.iter().product()
     }
+
+    /// Every die expression, in written order.
+    pub fn dice(&self) -> Vec<&DieExpression> {
+        let mut out = Vec::new();
+        self.expression.collect_dice(&mut out);
+        out
+    }
 }
 
-/// The sign that joins a die expression to the notation (Section 8.7).
+/// An arithmetic expression (Section 8.7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Expr {
+    /// A die expression.
+    Dice(DieExpression),
+    /// A non-negative integer.
+    Number(u64),
+    /// A parenthesized expression.
+    Paren(Box<Expr>),
+    /// A pool group (Section 8.10).
+    Group(PoolGroup),
+    /// A unary minus.
+    Negate(Box<Expr>),
+    /// Two operands and an operator.
+    Binary {
+        /// The operator.
+        op: BinaryOp,
+        /// The left operand.
+        left: Box<Expr>,
+        /// The right operand.
+        right: Box<Expr>,
+    },
+    /// `**N`: everything written before it in its expression, times N (Section 6.7.6).
+    MultiplyTotal {
+        /// What it multiplies.
+        inner: Box<Expr>,
+        /// N.
+        factor: u64,
+    },
+}
+
+impl Expr {
+    fn collect_dice<'a>(&'a self, out: &mut Vec<&'a DieExpression>) {
+        match self {
+            Expr::Dice(d) => out.push(d),
+            Expr::Number(_) => {}
+            Expr::Paren(e) | Expr::Negate(e) | Expr::MultiplyTotal { inner: e, .. } => {
+                e.collect_dice(out);
+            }
+            Expr::Group(g) => {
+                for m in &g.members {
+                    m.collect_dice(out);
+                }
+            }
+            Expr::Binary { left, right, .. } => {
+                left.collect_dice(out);
+                right.collect_dice(out);
+            }
+        }
+    }
+}
+
+/// An arithmetic operator (Section 8.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sign {
-    /// Added to the notation's total.
-    Plus,
-    /// Subtracted from it.
-    Minus,
+pub enum BinaryOp {
+    /// `+`.
+    Add,
+    /// `-`.
+    Subtract,
+    /// `*`.
+    Multiply,
+    /// `//`, truncating toward zero.
+    Divide,
+    /// `%`, taking the dividend's sign.
+    Remainder,
+}
+
+/// `{a,b,...}` and the modifiers after its closing brace (Section 8.10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolGroup {
+    /// The members, in written order.
+    pub members: Vec<Expr>,
+    /// Keep, positional Drop and Count, in written order.
+    pub modifiers: Vec<Modifier>,
 }
 
 /// One die core with its modifiers and at most one annotation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DieExpression {
-    /// How it joins the notation; the first die expression is `Plus` unless written with `-`.
-    pub sign: Sign,
     /// The dice.
     pub die: Die,
-    /// The modifiers, in written order, Foundry spellings rewritten to their RDN forms.
+    /// The modifiers, in written order, alternative spellings rewritten to their RDN forms.
     pub modifiers: Vec<Modifier>,
     /// The annotation's text.
     pub annotation: Option<String>,
@@ -99,6 +171,11 @@ pub enum Die {
         /// S.
         sides: u64,
     },
+    /// `Ndc`, an alias of `Nd{0,1}`: tails 0, heads 1.
+    Coin {
+        /// N.
+        quantity: u64,
+    },
 }
 
 impl Die {
@@ -111,7 +188,8 @@ impl Die {
             | Die::ZeroBias { quantity, .. }
             | Die::Custom { quantity, .. }
             | Die::Geometric { quantity, .. }
-            | Die::Draw { quantity, .. } => *quantity,
+            | Die::Draw { quantity, .. }
+            | Die::Coin { quantity } => *quantity,
         }
     }
 
@@ -212,6 +290,15 @@ pub enum Modifier {
     Reduction,
     /// `W`.
     WildDie,
+    /// `!o` and `!o{...}`.
+    ExplodeOnce(Option<Vec<Condition>>),
+    /// `!N` and `!N{...}`.
+    ExplodeLimit {
+        /// N, the most new dice.
+        limit: u64,
+        /// The conditions; `None` is the maximum face.
+        conditions: Option<Vec<Condition>>,
+    },
     /// `U` and `U{...}`: the exempt values.
     Unique(Vec<u64>),
     /// `L` and `LN`.
@@ -237,22 +324,16 @@ pub enum Modifier {
     },
     /// `F{N}`.
     CountFailures(u64),
+    /// `sf{...}`.
+    SubtractFailures(Vec<Condition>),
+    /// `df{...}`.
+    DeductFailures(Vec<Condition>),
     /// `ms{N}`.
     MarginOfSuccess(u64),
+    /// `ms{<N}` and `ms{<=N}`.
+    MarginBelow(u64),
     /// `sa` and `sd`.
     Sort(SortOrder),
-    /// `*N`.
-    Multiply(u64),
-    /// `**N`.
-    MultiplyTotal(u64),
-    /// `+N`.
-    Plus(u64),
-    /// `-N`.
-    Minus(u64),
-    /// `//N`.
-    IntegerDivide(u64),
-    /// `%N`.
-    Modulo(u64),
 }
 
 impl Modifier {
@@ -270,6 +351,8 @@ impl Modifier {
             Modifier::Inflation => ModifierKind::Inflation,
             Modifier::Reduction => ModifierKind::Reduction,
             Modifier::WildDie => ModifierKind::WildDie,
+            Modifier::ExplodeOnce(_) => ModifierKind::ExplodeOnce,
+            Modifier::ExplodeLimit { .. } => ModifierKind::ExplodeLimit,
             Modifier::Unique(_) => ModifierKind::Unique,
             Modifier::DropLowest(_) | Modifier::DropHighest(_) | Modifier::DropIf(_) => {
                 ModifierKind::Drop
@@ -279,14 +362,11 @@ impl Modifier {
             Modifier::Count(_) => ModifierKind::Count,
             Modifier::CountSuccesses { .. } => ModifierKind::CountSuccesses,
             Modifier::CountFailures(_) => ModifierKind::CountFailures,
+            Modifier::SubtractFailures(_) => ModifierKind::SubtractFailures,
+            Modifier::DeductFailures(_) => ModifierKind::DeductFailures,
             Modifier::MarginOfSuccess(_) => ModifierKind::MarginOfSuccess,
+            Modifier::MarginBelow(_) => ModifierKind::MarginBelow,
             Modifier::Sort(_) => ModifierKind::Sort,
-            Modifier::Multiply(_) => ModifierKind::Multiply,
-            Modifier::MultiplyTotal(_) => ModifierKind::MultiplyTotal,
-            Modifier::Plus(_) => ModifierKind::Plus,
-            Modifier::Minus(_) => ModifierKind::Minus,
-            Modifier::IntegerDivide(_) => ModifierKind::IntegerDivide,
-            Modifier::Modulo(_) => ModifierKind::Modulo,
         }
     }
 }
