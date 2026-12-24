@@ -1,7 +1,7 @@
-//! The vocabulary of RDN 0.11.0: every token of Appendix F and every modifier's
+//! The vocabulary of RDN 0.12.0: every token of Appendix F and every modifier's
 //! faceted record (Appendix C).
 //!
-//! Generated from `spec/lexicon/v0.11.0.json` by `tests/lexicon.rs`. Do not edit: run
+//! Generated from `spec/lexicon/v0.12.0.json` by `tests/lexicon.rs`. Do not edit: run
 //! `RDN_REGEN=1 cargo test --test lexicon`.
 
 use crate::classify::{Channel, Stage, Verb};

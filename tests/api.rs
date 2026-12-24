@@ -304,3 +304,38 @@ fn readings_where_the_spec_leaves_room() {
     // Margin Below is a Scale modifier, which a geometric die takes (4.3).
     assert_eq!(rolled("2g6ms{<10}", &[3, 4]).total, Some(3));
 }
+
+/// [10.9.1#15] [10.9.1#17] [10.9.1#22] [10.9.1#35] In this crate's own interface a roll record is
+/// each [`randsum::ExpressionRoll`]'s steps and the evaluation's expression tree.
+#[test]
+fn a_roll_records_each_step_and_the_arithmetic() {
+    use randsum::{ModifierKind, NodeKind, Value};
+    let roll = accepted("4d6R{<3}L")
+        .roll_with(&mut Replay::new(vec![1, 5, 4, 4, 4]), Limits::default())
+        .unwrap();
+    let e = &roll.evaluations[0];
+    let steps = &e.expressions[0].steps;
+    let pools: Vec<Vec<Value>> = steps.iter().map(|s| s.pool.clone()).collect();
+    let ints = |v: &[i64]| v.iter().map(|&n| Value::Int(n)).collect::<Vec<_>>();
+    assert_eq!(
+        pools,
+        vec![ints(&[1, 5, 4, 4]), ints(&[4, 5, 4, 4]), ints(&[5, 4, 4])]
+    );
+    assert_eq!(
+        steps.iter().map(|s| s.modifier).collect::<Vec<_>>(),
+        vec![None, Some(ModifierKind::Reroll), Some(ModifierKind::Drop)]
+    );
+    assert_eq!(steps[2].origins, vec![Some(1), Some(2), Some(3)]);
+    assert_eq!(e.expression.kind, NodeKind::Dice(0));
+    assert_eq!(e.expression.value, Some(13));
+
+    let roll = accepted("(1d8+4)*2")
+        .roll_with(&mut Replay::new(vec![5]), Limits::default())
+        .unwrap();
+    let NodeKind::Operation { left, right, .. } = &roll.evaluations[0].expression.kind else {
+        panic!("an operation");
+    };
+    assert_eq!(roll.evaluations[0].expression.value, Some(18));
+    assert!(matches!(left.kind, NodeKind::Parenthesis(_)) && left.value == Some(9));
+    assert_eq!((&right.kind, right.value), (&NodeKind::Number, Some(2)));
+}

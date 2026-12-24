@@ -3,8 +3,7 @@
 use std::fmt::{self, Write};
 
 use crate::model::{
-    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
-    SortOrder,
+    Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op, SortOrder,
 };
 
 fn conditions(f: &mut fmt::Formatter<'_>, list: &[Condition]) -> fmt::Result {
@@ -190,14 +189,7 @@ impl fmt::Display for Expr {
             Expr::Negate(e) => write!(f, "-{e}"),
             Expr::MultiplyTotal { inner, factor } => write!(f, "{inner}**{factor}"),
             Expr::Binary { op, left, right } => {
-                let op = match op {
-                    BinaryOp::Add => "+",
-                    BinaryOp::Subtract => "-",
-                    BinaryOp::Multiply => "*",
-                    BinaryOp::Divide => "//",
-                    BinaryOp::Remainder => "%",
-                };
-                write!(f, "{left}{op}{right}")
+                write!(f, "{left}{}{right}", op.symbol())
             }
             Expr::Group(g) => {
                 f.write_char('{')?;

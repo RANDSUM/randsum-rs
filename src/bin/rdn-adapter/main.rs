@@ -6,15 +6,20 @@
 //! ```
 //!
 //! It reads one JSON request per line and answers each with one JSON line:
-//! the pool and total, each evaluation of a repeat, or an error. The request's
+//! the pool, total and roll record (the Records profile, Section 10.9.1), each
+//! evaluation of a repeat, or an error. The request's
 //! roll fields, joined in order, are replayed as the die values; a request
 //! with `"random": true` is rolled with the crate's random source instead.
 
 use std::io::{self, BufRead, Write};
 
+use randsum::Roll;
 use randsum::random::{Replay, SystemRandom};
-use randsum::{Roll, Value};
 use serde_json::{Map, Value as Json, json};
+
+mod record;
+
+use record::{pool, record};
 
 /// The roll fields, in the order they join into one queue.
 const FIELDS: [&str; 6] = [
@@ -39,22 +44,12 @@ fn queue(request: &Json) -> Vec<i64> {
         .collect()
 }
 
-fn pool(values: impl Iterator<Item = Value>) -> Json {
-    Json::Array(
-        values
-            .map(|v| match v {
-                Value::Int(n) => json!(n),
-                Value::Text(t) => json!(t),
-            })
-            .collect(),
-    )
-}
-
 fn answer(roll: &Roll, repeated: bool, out: &mut Map<String, Json>) {
     let evaluation = |e: &randsum::Evaluation| {
         json!({
-            "pool": pool(e.expressions.iter().flat_map(|x| x.pool.clone())),
+            "pool": pool(e.expressions.iter().flat_map(|x| x.pool.iter())),
             "total": e.total,
+            "record": record(e),
         })
     };
     if repeated {

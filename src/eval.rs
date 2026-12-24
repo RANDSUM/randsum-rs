@@ -1,5 +1,6 @@
 //! Rolling a parsed notation (Sections 6 and 9).
 
+use crate::classify::{ModifierKind, Stage};
 use crate::error::Error;
 use crate::model::{
     BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
@@ -26,6 +27,70 @@ pub struct ExpressionRoll {
     pub total: Option<i64>,
     /// Its annotation.
     pub annotation: Option<String>,
+    /// What each modifier did: the dice as rolled, then one step per modifier,
+    /// in the order they ran (Section 10.9.1).
+    pub steps: Vec<Step>,
+}
+
+/// One step over a pool: the dice as rolled, or what one modifier left (Section 10.9.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// The modifier that ran; `None` on the first step.
+    pub modifier: Option<ModifierKind>,
+    /// The pool after the step.
+    pub pool: Vec<Value>,
+    /// For each die of `pool`, its index in the previous step's pool, or `None`
+    /// for a die the step added.
+    pub origins: Vec<Option<usize>>,
+    /// The total after the step, on a step that sets one: Count, Count Successes,
+    /// Count Failures, Subtract Failures, Deduct Failures, Margin of Success and
+    /// Margin Below.
+    pub total: Option<i64>,
+}
+
+/// One node of the expression, with the value it produced (Section 10.9.1, Table 10.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Node {
+    /// What the node is.
+    pub kind: NodeKind,
+    /// Its value; `None` for string faces.
+    pub value: Option<i64>,
+}
+
+/// The kinds of expression node (Table 10.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NodeKind {
+    /// A die expression: the index of its entry in [`Evaluation::expressions`].
+    Dice(usize),
+    /// A number.
+    Number,
+    /// Unary minus.
+    Negate(Box<Node>),
+    /// Parentheses.
+    Parenthesis(Box<Node>),
+    /// `+`, `-`, `*`, `//` or `%`.
+    Operation {
+        /// The operator.
+        operator: BinaryOp,
+        /// Its left operand.
+        left: Box<Node>,
+        /// Its right operand.
+        right: Box<Node>,
+    },
+    /// `**N`.
+    MultiplyTotal {
+        /// N.
+        factor: u64,
+        /// What it multiplies.
+        operand: Box<Node>,
+    },
+    /// A pool group.
+    Group {
+        /// One node per member, in written order.
+        members: Vec<Node>,
+        /// The steps over the group's pool.
+        steps: Vec<Step>,
+    },
 }
 
 /// One evaluation of a notation.
@@ -35,6 +100,9 @@ pub struct Evaluation {
     pub expressions: Vec<ExpressionRoll>,
     /// The value of the whole expression; `None` for string faces.
     pub total: Option<i64>,
+    /// The expression, each node with its value: with `expressions`, the roll
+    /// record of Section 10.9.1.
+    pub expression: Node,
 }
 
 /// The result of a roll: one evaluation, or one per repeat, in order (Section 6.8.3).
@@ -154,8 +222,12 @@ pub(crate) fn evaluate(
     let mut evaluations = Vec::new();
     for _ in 0..notation.evaluations() {
         let mut expressions = Vec::new();
-        let total = roller.value(&notation.expression, &mut expressions)?;
-        evaluations.push(Evaluation { expressions, total });
+        let expression = roller.value(&notation.expression, &mut expressions)?;
+        evaluations.push(Evaluation {
+            expressions,
+            total: expression.value,
+            expression,
+        });
     }
     Ok(Roll { evaluations })
 }
@@ -203,45 +275,74 @@ struct Roller<'a> {
 }
 
 impl Roller<'_> {
-    /// The value of `e`, its operands taken in written order (Section 8.7).
-    fn value(&mut self, e: &Expr, out: &mut Vec<ExpressionRoll>) -> Result<Option<i64>, Error> {
+    /// The node of `e` with its value, its operands taken in written order (Section 8.7).
+    fn value(&mut self, e: &Expr, out: &mut Vec<ExpressionRoll>) -> Result<Node, Error> {
+        let node = |kind, value| Node { kind, value };
         Ok(match e {
             Expr::Dice(d) => {
                 let roll = self.expression(d)?;
                 let total = roll.total;
                 out.push(roll);
-                total
+                node(NodeKind::Dice(out.len() - 1), total)
             }
-            Expr::Number(n) => Some(to_i64(*n)?),
-            Expr::Paren(inner) => self.value(inner, out)?,
-            Expr::Negate(inner) => match self.value(inner, out)? {
-                Some(v) => Some(v.checked_neg().ok_or_else(overflow)?),
-                None => None,
-            },
-            Expr::MultiplyTotal { inner, factor } => match self.value(inner, out)? {
-                Some(v) => Some(v.checked_mul(to_i64(*factor)?).ok_or_else(overflow)?),
-                None => None,
-            },
-            Expr::Binary { op, left, right } => {
-                let a = self.value(left, out)?;
-                let b = self.value(right, out)?;
-                let (Some(a), Some(b)) = (a, b) else {
-                    return Ok(None);
+            Expr::Number(n) => node(NodeKind::Number, Some(to_i64(*n)?)),
+            Expr::Paren(inner) => {
+                let inner = self.value(inner, out)?;
+                let v = inner.value;
+                node(NodeKind::Parenthesis(Box::new(inner)), v)
+            }
+            Expr::Negate(inner) => {
+                let inner = self.value(inner, out)?;
+                let v = match inner.value {
+                    Some(v) => Some(v.checked_neg().ok_or_else(overflow)?),
+                    None => None,
                 };
-                if matches!(op, BinaryOp::Divide | BinaryOp::Remainder) && b == 0 {
-                    return Err(Error::evaluation(
-                        "a divisor that evaluates to 0 (Section 9.5)",
-                    ));
-                }
-                Some(
-                    match op {
-                        BinaryOp::Add => a.checked_add(b),
-                        BinaryOp::Subtract => a.checked_sub(b),
-                        BinaryOp::Multiply => a.checked_mul(b),
-                        BinaryOp::Divide => a.checked_div(b),
-                        BinaryOp::Remainder => a.checked_rem(b),
+                node(NodeKind::Negate(Box::new(inner)), v)
+            }
+            Expr::MultiplyTotal { inner, factor } => {
+                let inner = self.value(inner, out)?;
+                let v = match inner.value {
+                    Some(v) => Some(v.checked_mul(to_i64(*factor)?).ok_or_else(overflow)?),
+                    None => None,
+                };
+                node(
+                    NodeKind::MultiplyTotal {
+                        factor: *factor,
+                        operand: Box::new(inner),
+                    },
+                    v,
+                )
+            }
+            Expr::Binary { op, left, right } => {
+                let left = self.value(left, out)?;
+                let right = self.value(right, out)?;
+                let v = match (left.value, right.value) {
+                    (Some(a), Some(b)) => {
+                        if matches!(op, BinaryOp::Divide | BinaryOp::Remainder) && b == 0 {
+                            return Err(Error::evaluation(
+                                "a divisor that evaluates to 0 (Section 9.5)",
+                            ));
+                        }
+                        Some(
+                            match op {
+                                BinaryOp::Add => a.checked_add(b),
+                                BinaryOp::Subtract => a.checked_sub(b),
+                                BinaryOp::Multiply => a.checked_mul(b),
+                                BinaryOp::Divide => a.checked_div(b),
+                                BinaryOp::Remainder => a.checked_rem(b),
+                            }
+                            .ok_or_else(overflow)?,
+                        )
                     }
-                    .ok_or_else(overflow)?,
+                    _ => None,
+                };
+                node(
+                    NodeKind::Operation {
+                        operator: *op,
+                        left: Box::new(left),
+                        right: Box::new(right),
+                    },
+                    v,
                 )
             }
             Expr::Group(g) => self.group(g, out)?,
@@ -249,39 +350,50 @@ impl Roller<'_> {
     }
 
     /// A pool group: its members' totals, kept, dropped or counted (Section 8.10).
-    fn group(
-        &mut self,
-        g: &PoolGroup,
-        out: &mut Vec<ExpressionRoll>,
-    ) -> Result<Option<i64>, Error> {
-        let mut totals = Vec::new();
+    fn group(&mut self, g: &PoolGroup, out: &mut Vec<ExpressionRoll>) -> Result<Node, Error> {
+        let mut members = Vec::new();
         for m in &g.members {
-            let Some(v) = self.value(m, out)? else {
-                return Ok(None);
-            };
-            totals.push(v);
+            members.push(self.value(m, out)?);
         }
+        let Some(totals) = members
+            .iter()
+            .map(|m| m.value)
+            .collect::<Option<Vec<i64>>>()
+        else {
+            return Ok(Node {
+                kind: NodeKind::Group {
+                    members,
+                    steps: Vec::new(),
+                },
+                value: None,
+            });
+        };
+        let mut pool = Pool::rolled(totals);
+        let mut steps = vec![pool.step(None, None)];
+        let mut counted = None;
         for m in &g.modifiers {
-            match m {
-                Modifier::Count(conditions) => {
-                    return Ok(Some(count(conditions, &totals).ok_or_else(overflow)?));
-                }
-                _ => self.pool_modifier(
-                    m,
-                    &Die::Standard {
-                        quantity: 1,
-                        sides: 1,
-                    },
-                    &mut totals,
-                )?,
+            pool.restart();
+            if let Modifier::Count(conditions) = m {
+                let n = count(conditions, &pool.values).ok_or_else(overflow)?;
+                counted = Some(n);
+                steps.push(pool.step(Some(m.kind()), Some(n)));
+            } else {
+                let unit = Die::Standard {
+                    quantity: 1,
+                    sides: 1,
+                };
+                self.pool_modifier(m, &unit, &mut pool)?;
+                steps.push(pool.step(Some(m.kind()), None));
             }
         }
-        Ok(Some(
-            totals
-                .iter()
-                .try_fold(0i64, |a, &v| a.checked_add(v))
-                .ok_or_else(overflow)?,
-        ))
+        let value = match counted {
+            Some(n) => n,
+            None => pool.sum()?,
+        };
+        Ok(Node {
+            kind: NodeKind::Group { members, steps },
+            value: Some(value),
+        })
     }
 
     fn pick(&mut self, faces: Faces<'_>) -> Result<u64, Error> {
@@ -370,11 +482,6 @@ impl Roller<'_> {
     }
 
     fn expression(&mut self, e: &DieExpression) -> Result<ExpressionRoll, Error> {
-        let result = |pool: Vec<Value>, total: Option<i64>| ExpressionRoll {
-            pool,
-            total,
-            annotation: e.annotation.clone(),
-        };
         if let Die::Custom {
             faces: CustomFaces::Text(labels),
             ..
@@ -386,33 +493,49 @@ impl Roller<'_> {
                     .map_err(|_| overflow())?;
                 pool.push(Value::Text(labels[i].clone()));
             }
-            return Ok(result(pool, None));
+            let first = Step {
+                modifier: None,
+                origins: vec![None; pool.len()],
+                pool: pool.clone(),
+                total: None,
+            };
+            return Ok(ExpressionRoll {
+                pool,
+                total: None,
+                annotation: e.annotation.clone(),
+                steps: vec![first],
+            });
         }
-        let mut pool = self.initial(&e.die)?;
+        let mut pool = Pool::rolled(self.initial(&e.die)?);
+        let mut steps = vec![pool.step(None, None)];
         // The pool phase, in written order (Section 6.3).
         for m in e
             .modifiers
             .iter()
-            .filter(|m| m.kind().stage() != crate::classify::Stage::Three)
+            .filter(|m| m.kind().stage() != Stage::Three)
         {
+            pool.restart();
             self.pool_modifier(m, &e.die, &mut pool)?;
+            steps.push(pool.step(Some(m.kind()), None));
         }
         // The total phase: the sum, then each Stage 3 modifier and Sort, in written order.
-        let mut total = pool
-            .iter()
-            .try_fold(0i64, |a, &v| a.checked_add(v))
-            .ok_or_else(overflow)?;
+        let mut total = pool.sum()?;
         for m in e
             .modifiers
             .iter()
-            .filter(|m| m.kind().stage() == crate::classify::Stage::Three)
+            .filter(|m| m.kind().stage() == Stage::Three)
         {
+            pool.restart();
             total = total_modifier(m, &mut pool, total)?;
+            let sets_total = !matches!(m, Modifier::Sort(_));
+            steps.push(pool.step(Some(m.kind()), sets_total.then_some(total)));
         }
-        Ok(result(
-            pool.into_iter().map(Value::Int).collect(),
-            Some(total),
-        ))
+        Ok(ExpressionRoll {
+            pool: pool.values.into_iter().map(Value::Int).collect(),
+            total: Some(total),
+            annotation: e.annotation.clone(),
+            steps,
+        })
     }
 
     #[allow(
@@ -420,7 +543,7 @@ impl Roller<'_> {
         clippy::needless_range_loop,
         clippy::similar_names
     )]
-    fn pool_modifier(&mut self, m: &Modifier, die: &Die, pool: &mut Vec<i64>) -> Result<(), Error> {
+    fn pool_modifier(&mut self, m: &Modifier, die: &Die, pool: &mut Pool) -> Result<(), Error> {
         let max = die.numbered_sides().map(to_i64).transpose()?;
         let maximum = || {
             max.map(Trigger::Maximum)
@@ -596,7 +719,7 @@ impl Roller<'_> {
             }
             Modifier::WildDie => {
                 let max = max.ok_or_else(|| Error::invalid("no maximum face"))?;
-                let Some(&wild) = pool.last() else {
+                let Some(&wild) = pool.values.last() else {
                     return Ok(());
                 };
                 if wild == max {
@@ -617,7 +740,7 @@ impl Roller<'_> {
                 let exempt = |v: i64| exempt.iter().any(|&e| i128::from(e) == i128::from(v));
                 for i in 0..pool.len() {
                     let mut attempts = 0;
-                    while !exempt(pool[i]) && pool[..i].contains(&pool[i]) {
+                    while !exempt(pool[i]) && pool.values[..i].contains(&pool[i]) {
                         if attempts == self.limits.rerolls {
                             return Err(Error::evaluation(
                                 "Unique found no unique value within the reroll limit",
@@ -630,7 +753,7 @@ impl Roller<'_> {
             }
             Modifier::DropLowest(n) => drop_by_rank(pool, *n, false),
             Modifier::DropHighest(n) => drop_by_rank(pool, *n, true),
-            Modifier::DropIf(conditions) => pool.retain(|v| !matches_any(conditions, *v)),
+            Modifier::DropIf(conditions) => pool.retain(|v| !matches_any(conditions, v)),
             Modifier::Keep(n) => drop_by_rank(pool, (pool.len() as u64).saturating_sub(*n), false),
             Modifier::KeepLowest(n) => {
                 drop_by_rank(pool, (pool.len() as u64).saturating_sub(*n), true);
@@ -646,34 +769,130 @@ impl Roller<'_> {
 }
 
 /// Removes the `n` lowest (or highest) dice, the earliest of tied dice first (Section 6.5.1).
-fn drop_by_rank(pool: &mut Vec<i64>, n: u64, highest: bool) {
-    let mut order: Vec<usize> = (0..pool.len()).collect();
+fn drop_by_rank(pool: &mut Pool, n: u64, highest: bool) {
+    let values = &pool.values;
+    let mut order: Vec<usize> = (0..values.len()).collect();
     if highest {
-        order.sort_by(|&a, &b| pool[b].cmp(&pool[a]).then(a.cmp(&b)));
+        order.sort_by(|&a, &b| values[b].cmp(&values[a]).then(a.cmp(&b)));
     } else {
-        order.sort_by(|&a, &b| pool[a].cmp(&pool[b]).then(a.cmp(&b)));
+        order.sort_by(|&a, &b| values[a].cmp(&values[b]).then(a.cmp(&b)));
     }
-    let n = usize::try_from(n).unwrap_or(usize::MAX).min(pool.len());
-    let mut gone = vec![false; pool.len()];
+    let n = usize::try_from(n).unwrap_or(usize::MAX).min(values.len());
+    let mut gone = vec![false; values.len()];
     for &i in &order[..n] {
         gone[i] = true;
     }
-    let mut i = 0;
-    pool.retain(|_| {
-        i += 1;
-        !gone[i - 1]
-    });
+    pool.keep(|i, _| !gone[i]);
 }
 
-fn total_modifier(m: &Modifier, pool: &mut [i64], total: i64) -> Result<i64, Error> {
+/// A pool with, for each die, its index in the pool before the current step.
+struct Pool {
+    values: Vec<i64>,
+    origins: Vec<Option<usize>>,
+}
+
+impl Pool {
+    /// Dice as rolled: none has an origin.
+    fn rolled(values: Vec<i64>) -> Self {
+        Pool {
+            origins: vec![None; values.len()],
+            values,
+        }
+    }
+
+    /// Starts a step: each die's origin is where it stands now.
+    fn restart(&mut self) {
+        self.origins = (0..self.values.len()).map(Some).collect();
+    }
+
+    fn step(&self, modifier: Option<ModifierKind>, total: Option<i64>) -> Step {
+        Step {
+            modifier,
+            pool: self.values.iter().map(|&v| Value::Int(v)).collect(),
+            origins: self.origins.clone(),
+            total,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    fn iter_mut(&mut self) -> std::slice::IterMut<'_, i64> {
+        self.values.iter_mut()
+    }
+
+    /// Adds a die, which has no origin.
+    fn push(&mut self, v: i64) {
+        self.values.push(v);
+        self.origins.push(None);
+    }
+
+    fn pop(&mut self) {
+        self.values.pop();
+        self.origins.pop();
+    }
+
+    fn retain(&mut self, f: impl Fn(i64) -> bool) {
+        self.keep(|_, v| f(v));
+    }
+
+    /// Keeps the dice `f` accepts, by position and value, in order.
+    fn keep(&mut self, f: impl Fn(usize, i64) -> bool) {
+        let mut at = 0;
+        for i in 0..self.values.len() {
+            if f(i, self.values[i]) {
+                self.values[at] = self.values[i];
+                self.origins[at] = self.origins[i];
+                at += 1;
+            }
+        }
+        self.values.truncate(at);
+        self.origins.truncate(at);
+    }
+
+    /// Sorts the dice, tied dice keeping their order (Section 10.9.1).
+    fn sort(&mut self, descending: bool) {
+        let mut order: Vec<usize> = (0..self.values.len()).collect();
+        if descending {
+            order.sort_by(|&a, &b| self.values[b].cmp(&self.values[a]));
+        } else {
+            order.sort_by(|&a, &b| self.values[a].cmp(&self.values[b]));
+        }
+        self.values = order.iter().map(|&i| self.values[i]).collect();
+        self.origins = order.iter().map(|&i| self.origins[i]).collect();
+    }
+
+    fn sum(&self) -> Result<i64, Error> {
+        self.values
+            .iter()
+            .try_fold(0i64, |a, &v| a.checked_add(v))
+            .ok_or_else(overflow)
+    }
+}
+
+impl std::ops::Index<usize> for Pool {
+    type Output = i64;
+    fn index(&self, i: usize) -> &i64 {
+        &self.values[i]
+    }
+}
+
+impl std::ops::IndexMut<usize> for Pool {
+    fn index_mut(&mut self, i: usize) -> &mut i64 {
+        &mut self.values[i]
+    }
+}
+
+fn total_modifier(m: &Modifier, pool: &mut Pool, total: i64) -> Result<i64, Error> {
     let t = match m {
         Modifier::Count(_) | Modifier::CountSuccesses { .. } | Modifier::CountFailures(_) => {
-            count(&count_conditions(m), pool)
+            count(&count_conditions(m), &pool.values)
         }
         // Each failure counts as its negative value (6.6.7), or as -1 (6.6.8).
         Modifier::SubtractFailures(c) | Modifier::DeductFailures(c) => {
             let subtract = matches!(m, Modifier::SubtractFailures(_));
-            pool.iter().try_fold(0i64, |a, &v| {
+            pool.values.iter().try_fold(0i64, |a, &v| {
                 let v = match (matches_any(c, v), subtract) {
                     (false, _) => v,
                     (true, true) => v.checked_neg()?,
@@ -685,10 +904,7 @@ fn total_modifier(m: &Modifier, pool: &mut [i64], total: i64) -> Result<i64, Err
         Modifier::MarginOfSuccess(v) => total.checked_sub(to_i64(*v)?),
         Modifier::MarginBelow(v) => to_i64(*v)?.checked_sub(total),
         Modifier::Sort(order) => {
-            match order {
-                SortOrder::Ascending => pool.sort_unstable(),
-                SortOrder::Descending => pool.sort_unstable_by(|a, b| b.cmp(a)),
-            }
+            pool.sort(matches!(order, SortOrder::Descending));
             Some(total)
         }
         _ => unreachable!("{m:?} is not a total modifier"),

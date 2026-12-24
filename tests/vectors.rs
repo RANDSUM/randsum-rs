@@ -1,7 +1,10 @@
-//! The RDN 0.11.0 conformance vectors (spec Section 11.3), replayed in-process.
+//! The RDN 0.12.0 conformance vectors (spec Section 11.3), replayed in-process.
 //! CI also runs them through the `rdn-conformance` runner and `rdn-adapter`.
 
 mod support;
+
+#[path = "../src/bin/rdn-adapter/record.rs"]
+mod record;
 
 use randsum::random::Replay;
 use randsum::{Roll, Value};
@@ -17,7 +20,7 @@ const FURTHER: [&str; 5] = [
 ];
 
 fn file() -> Json {
-    serde_json::from_str(include_str!("../spec/vectors/v0.11.0.json"))
+    serde_json::from_str(include_str!("../spec/vectors/v0.12.0.json"))
         .expect("the vectors file is JSON")
 }
 
@@ -30,24 +33,16 @@ fn queue(vector: &Json) -> Vec<i64> {
         .collect()
 }
 
-fn json_pool(pool: &[Value]) -> Json {
-    Json::Array(
-        pool.iter()
-            .map(|v| match v {
-                Value::Int(n) => Json::from(*n),
-                Value::Text(t) => Json::from(t.as_str()),
-            })
-            .collect(),
-    )
-}
-
-/// One evaluation's pools, joined in written order, and its total.
-fn evaluations(roll: &Roll) -> Vec<(Json, Json)> {
+/// One evaluation's pools, joined in written order, its total and its roll record.
+fn evaluations(roll: &Roll) -> Vec<(Json, Json, Json)> {
     roll.evaluations
         .iter()
         .map(|e| {
-            let pool: Vec<Value> = e.expressions.iter().flat_map(|x| x.pool.clone()).collect();
-            (json_pool(&pool), e.total.map_or(Json::Null, Json::from))
+            (
+                record::pool(e.expressions.iter().flat_map(|x| x.pool.iter())),
+                e.total.map_or(Json::Null, Json::from),
+                record::record(e),
+            )
         })
         .collect()
 }
@@ -67,26 +62,33 @@ fn judge(vector: &Json) -> Option<String> {
         Err(e) => return Some(format!("signalled {e}")),
     };
     let got = evaluations(&roll);
-    let expected: Vec<(Json, Json)> = match vector.get("expectedResults") {
+    let expected: Vec<(Json, Json, Option<&Json>)> = match vector.get("expectedResults") {
         Some(results) => results
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| (r["pool"].clone(), r["total"].clone()))
+            .map(|r| (r["pool"].clone(), r["total"].clone(), r.get("record")))
             .collect(),
         None => vec![(
             vector["expectedPool"].clone(),
             vector["expectedTotal"].clone(),
+            vector.get("expectedRecord"),
         )],
     };
-    (got != expected).then(|| format!("expected {expected:?}, got {got:?}"))
+    // A record is checked where the vector gives one (Section 11.3).
+    let matches = got.len() == expected.len()
+        && got
+            .iter()
+            .zip(&expected)
+            .all(|((p, t, r), (ep, et, er))| p == ep && t == et && er.is_none_or(|er| r == er));
+    (!matches).then(|| format!("expected {expected:?}, got {got:?}"))
 }
 
 /// [11.3#1] [11.3#4] [11.3#5] [1.3#6] The vectors file is JSON, and each vector has an id, a notation and a category.
 #[test]
 fn the_vectors_file_holds_numbered_vectors() {
     let file = file();
-    assert_eq!(file["specVersion"], "0.11.0");
+    assert_eq!(file["specVersion"], "0.12.0");
     for v in file["vectors"].as_array().unwrap() {
         assert!(
             v["id"].is_u64() && v["notation"].is_string() && v["category"].is_string(),
@@ -133,7 +135,34 @@ fn every_level_is_reached() {
             assert_eq!(judge(v), None, "level {level} vector {id}");
         }
     }
-    assert_eq!(randsum::CONFORMANCE, "RDN 0.11.0 Level 4 (Full) conformant");
+    assert!(randsum::CONFORMANCE.starts_with("RDN 0.12.0 Level 4 (Full) conformant"));
+}
+
+/// [10.6#8] [10.9#1] [10.9#2] [10.9#4] [10.9#5] [10.9#6] [10.9#7] [10.9.1#2] The crate
+/// claims the Records profile beside Level 4: every vector of the level that has a record
+/// is replayed and its record matches, and the adapter sends the record as JSON while
+/// [`randsum::Evaluation`] holds it as [`randsum::Node`]s and [`randsum::Step`]s.
+#[test]
+fn the_records_profile_holds_at_level_4() {
+    let file = file();
+    let vectors = file["vectors"].as_array().unwrap();
+    let with_records: Vec<&Json> = vectors
+        .iter()
+        .filter(|v| {
+            v.get("expectedRecord").is_some()
+                || v["expectedResults"]
+                    .as_array()
+                    .is_some_and(|r| r.iter().any(|r| r.get("record").is_some()))
+        })
+        .collect();
+    assert!(with_records.len() > 100, "{}", with_records.len());
+    for v in with_records {
+        assert_eq!(judge(v), None, "vector {}", v["id"]);
+    }
+    assert_eq!(
+        randsum::CONFORMANCE,
+        "RDN 0.12.0 Level 4 (Full) conformant, with Records"
+    );
 }
 
 /// [11.3#6] [11.3#7] Seed values feed the die expressions in written order, and the pools join in that order.
@@ -173,7 +202,7 @@ fn further_rolls_are_one_queue() {
     assert_eq!(support::pool("3d6W", &[3, 4, 6, 6, 2]), [3, 4, 14]);
 }
 
-/// [11.3#15] [11.3#16] [11.3#17] [11.3#18] [11.3#19] [11.3#20] [11.3#21] [11.3#22] The vector fields this suite reads.
+/// [11.3#15] [11.3#17] [11.3#18] [11.3#19] [11.3#20] [11.3#21] [11.3#22] The vector fields this suite reads.
 #[test]
 fn vector_fields() {
     let file = file();
@@ -217,7 +246,7 @@ fn the_vectors_file_is_the_served_one() {
     let file = file();
     assert_eq!(
         file["$id"],
-        "https://notation.randsum.dev/conformance/v0.11.0.json"
+        "https://notation.randsum.dev/conformance/v0.12.0.json"
     );
     assert_eq!(
         file["$schema"],
