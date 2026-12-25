@@ -1,4 +1,4 @@
-//! The shared claim tests of RDN 0.14.0 (`spec/claims/v0.14.0.json`), replayed
+//! The shared claim tests of RDN 0.15.0 (`spec/claims/v0.15.0.json`), replayed
 //! in-process. CI also runs them through `rdn-conformance --require-claims`.
 //!
 //! Each test names the spec claims it backs; `tests/coverage.rs` counts a claim
@@ -15,7 +15,7 @@ use serde_json::Value as Json;
 
 fn file() -> Json {
     serde_json::from_str(&support::lone_surrogates(include_str!(
-        "../spec/claims/v0.14.0.json"
+        "../spec/claims/v0.15.0.json"
     )))
     .expect("the claims file is JSON")
 }
@@ -415,7 +415,7 @@ fn judge(test: &Json) -> Option<String> {
 fn every_shared_claim_test_passes() {
     let file = file();
     let Some(tests) = file.get("tests").and_then(Json::as_array) else {
-        panic!("spec/claims/v0.14.0.json has no tests: run scripts/sync-spec.sh");
+        panic!("spec/claims/v0.15.0.json has no tests: run scripts/sync-spec.sh");
     };
     let failures: Vec<String> = tests
         .iter()

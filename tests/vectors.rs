@@ -1,4 +1,4 @@
-//! The RDN 0.14.0 conformance vectors (spec Section 11.3), replayed in-process.
+//! The RDN 0.15.0 conformance vectors (spec Section 11.3), replayed in-process.
 //! CI also runs them through the `rdn-conformance` runner and `rdn-adapter`.
 
 mod support;
@@ -20,7 +20,7 @@ const FURTHER: [&str; 5] = [
 ];
 
 fn file() -> Json {
-    serde_json::from_str(include_str!("../spec/vectors/v0.14.0.json"))
+    serde_json::from_str(include_str!("../spec/vectors/v0.15.0.json"))
         .expect("the vectors file is JSON")
 }
 
@@ -87,7 +87,7 @@ fn judge(vector: &Json) -> Option<String> {
 #[test]
 fn the_vectors_file_holds_numbered_vectors() {
     let file = file();
-    assert_eq!(file["specVersion"], "0.14.0");
+    assert_eq!(file["specVersion"], "0.15.0");
     for v in file["vectors"].as_array().unwrap() {
         assert!(
             v["id"].is_u64() && v["notation"].is_string() && v["category"].is_string(),
@@ -119,7 +119,7 @@ fn every_vector_passes() {
     );
 }
 
-/// [11.3#23] [10#2] [10.6#1] [10.6#5] [10.6#2] [10.6#10] [10.6#4] [10.6#6] Each level's vectors pass, so the crate claims Level 4.
+/// [11.3#23] [10#2] [10.6#1] [10.6#5] [10.6#2] [10.6#11] [10.6#4] [10.6#6] Each level's vectors pass, so the crate claims Level 4.
 #[test]
 fn every_level_is_reached() {
     let file = file();
@@ -134,10 +134,19 @@ fn every_level_is_reached() {
             assert_eq!(judge(v), None, "level {level} vector {id}");
         }
     }
-    assert!(randsum::CONFORMANCE.starts_with("RDN 0.14.0 Level 4 (Full) conformant"));
+    assert!(randsum::CONFORMANCE.starts_with("RDN 0.15.0 Level 4 (Full) conformant"));
 }
 
-/// [10.6#8] [10.9#1] [10.9#2] [10.9#4] [10.9#12] [10.9#13] [10.9.2#2] [10.9.2#4] [10.9#6] [10.9#7] [10.9.1#2] The crate
+/// [10.6#12] [10.6#13] [10.6#14] [10.6#15] [10.6#16] Partial conformance is for an
+/// implementation that conforms at no level; the crate conforms at Level 4, so its
+/// claim names that level and states no partial conformance.
+#[test]
+fn the_claim_is_a_level_not_partial_conformance() {
+    assert!(randsum::CONFORMANCE.contains("Level 4 (Full) conformant"));
+    assert!(!randsum::CONFORMANCE.contains("partially conformant"));
+}
+
+/// [10.6#8] [10.9#1] [10.9#2] [10.9#4] [10.9#14] [10.9#13] [10.9.2#2] [10.9.2#4] [10.9#6] [10.9#7] [10.9.1#2] The crate
 /// claims the Records profile beside Level 4: every vector of the level that has a record
 /// is replayed and its record matches, and the adapter sends the record as JSON while
 /// [`randsum::Evaluation`] holds it as [`randsum::Node`]s and [`randsum::Step`]s.
@@ -160,7 +169,7 @@ fn the_records_profile_holds_at_level_4() {
     }
     assert_eq!(
         randsum::CONFORMANCE,
-        "RDN 0.14.0 Level 4 (Full) conformant, with Records, Descriptions and Seeded"
+        "RDN 0.15.0 Level 4 (Full) conformant, with Records, Descriptions and Seeded"
     );
 }
 
@@ -245,7 +254,7 @@ fn the_vectors_file_is_the_served_one() {
     let file = file();
     assert_eq!(
         file["$id"],
-        "https://notation.randsum.dev/conformance/v0.14.0.json"
+        "https://notation.randsum.dev/conformance/v0.15.0.json"
     );
     assert_eq!(
         file["$schema"],

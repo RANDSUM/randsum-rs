@@ -1,7 +1,7 @@
-//! The vocabulary of RDN 0.14.0: every token of Appendix F and every modifier's
+//! The vocabulary of RDN 0.15.0: every token of Appendix F and every modifier's
 //! faceted record (Appendix C).
 //!
-//! Generated from `spec/lexicon/v0.14.0.json` by `tests/lexicon.rs`. Do not edit: run
+//! Generated from `spec/lexicon/v0.15.0.json` by `tests/lexicon.rs`. Do not edit: run
 //! `RDN_REGEN=1 cargo test --test lexicon`.
 
 use crate::classify::{Channel, Stage, Verb};
@@ -393,6 +393,8 @@ pub(crate) enum Operand {
     BareCondition,
     /// `bare-condition?`.
     BareConditionOpt,
+    /// `comparison`.
+    Comparison,
     /// `condition-block`.
     ConditionBlock,
     /// `condition-block positive-integer?`.
@@ -532,6 +534,24 @@ pub(crate) enum Rule {
     AltMs,
     /// `alt-sf`.
     AltSf,
+    /// `alt-reroll-once`.
+    AltRerollOnce,
+    /// `alt-e`.
+    AltE,
+    /// `alt-ra`.
+    AltRa,
+    /// `alt-explode-compare`.
+    AltExplodeCompare,
+    /// `alt-compound-compare`.
+    AltCompoundCompare,
+    /// `alt-penetrate-compare`.
+    AltPenetrateCompare,
+    /// `alt-drop-match`.
+    AltDropMatch,
+    /// `alt-sort`.
+    AltSort,
+    /// `alt-target`.
+    AltTarget,
     /// `add-op`.
     AddOp,
     /// `mul-op`.
@@ -583,7 +603,7 @@ pub(crate) struct Token {
 }
 
 /// Every token, in the lexicon's order: of two matches of one length, the first wins.
-pub(crate) static TOKENS: [Token; 60] = [
+pub(crate) static TOKENS: [Token; 69] = [
     Token {
         rule: Rule::StandardDie,
         kind: TokenKind::Die,
@@ -1095,7 +1115,7 @@ pub(crate) static TOKENS: [Token; 60] = [
         rule: Rule::AltDrop,
         kind: TokenKind::Alternative,
         feature: "Drop",
-        literals: &["dh", "dl", "d"],
+        literals: &["dh", "dl", "ph", "pl", "d"],
         operand: Operand::NonNegIntegerOpt,
         level: 4,
         section: "8.9",
@@ -1173,7 +1193,7 @@ pub(crate) static TOKENS: [Token; 60] = [
         rule: Rule::AltClamp,
         kind: TokenKind::Alternative,
         feature: "Cap",
-        literals: &["min", "max"],
+        literals: &["min", "max", "mi", "ma"],
         operand: Operand::NonNegInteger,
         level: 4,
         section: "8.9",
@@ -1240,6 +1260,123 @@ pub(crate) static TOKENS: [Token; 60] = [
         feature: "Subtract Failures",
         literals: &["sf"],
         operand: Operand::BareConditionOpt,
+        level: 4,
+        section: "8.9",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltRerollOnce,
+        kind: TokenKind::Alternative,
+        feature: "Reroll Once",
+        literals: &["ro"],
+        operand: Operand::BareConditionOpt,
+        level: 4,
+        section: "8.9",
+        not_before: &["{"],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltE,
+        kind: TokenKind::Alternative,
+        feature: "Explode",
+        literals: &["e"],
+        operand: Operand::BareCondition,
+        level: 4,
+        section: "8.9",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltRa,
+        kind: TokenKind::Alternative,
+        feature: "Explode Limit",
+        literals: &["ra"],
+        operand: Operand::BareCondition,
+        level: 4,
+        section: "8.9",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltExplodeCompare,
+        kind: TokenKind::Alternative,
+        feature: "Explode",
+        literals: &["!"],
+        operand: Operand::Comparison,
+        level: 4,
+        section: "8.9",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltCompoundCompare,
+        kind: TokenKind::Alternative,
+        feature: "Compound",
+        literals: &["!!"],
+        operand: Operand::Comparison,
+        level: 4,
+        section: "8.9",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltPenetrateCompare,
+        kind: TokenKind::Alternative,
+        feature: "Penetrate",
+        literals: &["!p"],
+        operand: Operand::Comparison,
+        level: 4,
+        section: "8.9",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltDropMatch,
+        kind: TokenKind::Alternative,
+        feature: "Drop",
+        literals: &["p"],
+        operand: Operand::BareCondition,
+        level: 4,
+        section: "8.9",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltSort,
+        kind: TokenKind::Alternative,
+        feature: "Sort",
+        literals: &["s"],
+        operand: Operand::None,
+        level: 4,
+        section: "8.9",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AltTarget,
+        kind: TokenKind::Alternative,
+        feature: "Count",
+        literals: &[">=", "<=", ">", "<", "="],
+        operand: Operand::NonNegInteger,
         level: 4,
         section: "8.9",
         not_before: &[],
