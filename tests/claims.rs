@@ -215,6 +215,9 @@ fn chi_squared_tails(x: f64, df: f64) -> (f64, f64) {
 
 /// A distribution test fails in either tail below this (spec Section 11.3.3).
 const SIGNIFICANCE: f64 = 1e-6;
+/// The lower tail is checked only from this many degrees of freedom (Section 11.3.3):
+/// with fewer, whole-number counts hit the expected ones exactly too often.
+const LOWER_TAIL_DF: usize = 5;
 
 /// The rolls of a `distribution` or `seeded` test. With `seeds`, one per seed
 /// from 1 (seed 1 again last on a `seeded` test); otherwise `samples` rolls,
@@ -314,8 +317,9 @@ fn distribution(test: &Json) -> Option<String> {
         .zip(&expected)
         .map(|(o, e)| (o - e * n).powi(2) / (e * n))
         .sum();
-    let (upper, lower) = chi_squared_tails(statistic, (expected.len() - 1) as f64);
-    (upper < SIGNIFICANCE || lower < SIGNIFICANCE).then(|| {
+    let df = expected.len() - 1;
+    let (upper, lower) = chi_squared_tails(statistic, df as f64);
+    (upper < SIGNIFICANCE || (df >= LOWER_TAIL_DF && lower < SIGNIFICANCE)).then(|| {
         format!(
             "chi-squared {statistic:.1} on {} df: tails {upper:e}, {lower:e}",
             expected.len() - 1
