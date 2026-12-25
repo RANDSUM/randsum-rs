@@ -29,6 +29,7 @@ fn steps(steps: &[Step]) -> Json {
             if let Some(t) = s.total {
                 step.insert("total".into(), json!(t));
             }
+            step.insert("description".into(), json!(s.description));
             Json::Object(step)
         })
         .collect()
@@ -71,4 +72,20 @@ pub fn record(e: &Evaluation) -> Json {
         "expression": node(&e.expression),
         "pools": e.expressions.iter().map(|x| json!({ "steps": steps(&x.steps) })).collect::<Vec<_>>(),
     })
+}
+
+/// Whether `got` holds `expected`: the members `expected` names are equal, lists
+/// item by item, and any other member is ignored (Section 11.3), as the
+/// Records claim tests leave out the descriptions.
+#[allow(dead_code)]
+pub fn holds(got: &Json, expected: &Json) -> bool {
+    match (got, expected) {
+        (Json::Object(g), Json::Object(e)) => e
+            .iter()
+            .all(|(k, v)| g.get(k).is_some_and(|gv| holds(gv, v))),
+        (Json::Array(g), Json::Array(e)) => {
+            g.len() == e.len() && g.iter().zip(e).all(|(g, e)| holds(g, e))
+        }
+        _ => got == expected,
+    }
 }

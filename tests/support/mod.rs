@@ -1,7 +1,7 @@
 //! Helpers for the tests that back the spec's claims.
 //!
 //! A test cites each claim it checks as `[6.5.2#4]` in its doc comment.
-//! `spec/claims/v0.12.0.json` lists every claim of RDN 0.12.0, and
+//! `spec/claims/v0.13.0.json` lists every claim of RDN 0.13.0, and
 //! `tests/coverage.rs` fails on any claim that no test cites.
 #![allow(dead_code)]
 
@@ -151,7 +151,7 @@ pub fn kinds(notation: &str) -> Vec<randsum::ModifierKind> {
 
 /// The spec text.
 pub fn spec() -> &'static str {
-    include_str!("../../spec/v0.12.0.md")
+    include_str!("../../spec/v0.13.0.md")
 }
 
 /// As in the adapter: JSON can escape an unpaired surrogate (`"\ud800"`), which no Rust string holds.

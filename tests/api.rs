@@ -339,3 +339,24 @@ fn a_roll_records_each_step_and_the_arithmetic() {
     assert!(matches!(left.kind, NodeKind::Parenthesis(_)) && left.value == Some(9));
     assert_eq!((&right.kind, right.value), (&NodeKind::Number, Some(2)));
 }
+
+/// [10.9.2#22] A draw die's first step reads as values drawn without replacement;
+/// the shared tests can't replay a draw, so it is checked here. Each step carries its
+/// sentence in [`randsum::Step::description`].
+#[test]
+fn a_draw_describes_its_values() {
+    let roll = accepted("3DD6")
+        .roll_with(&mut Replay::new(vec![2, 5, 1]), Limits::default())
+        .unwrap();
+    assert_eq!(
+        roll.evaluations[0].expressions[0].steps[0].description,
+        "Draw 3 values from 1 to 6 without replacement"
+    );
+    let roll = accepted("1DD6")
+        .roll_with(&mut Replay::new(vec![2]), Limits::default())
+        .unwrap();
+    assert_eq!(
+        roll.evaluations[0].expressions[0].steps[0].description,
+        "Draw 1 value from 1 to 6 without replacement"
+    );
+}

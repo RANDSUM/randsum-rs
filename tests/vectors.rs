@@ -1,4 +1,4 @@
-//! The RDN 0.12.0 conformance vectors (spec Section 11.3), replayed in-process.
+//! The RDN 0.13.0 conformance vectors (spec Section 11.3), replayed in-process.
 //! CI also runs them through the `rdn-conformance` runner and `rdn-adapter`.
 
 mod support;
@@ -20,7 +20,7 @@ const FURTHER: [&str; 5] = [
 ];
 
 fn file() -> Json {
-    serde_json::from_str(include_str!("../spec/vectors/v0.12.0.json"))
+    serde_json::from_str(include_str!("../spec/vectors/v0.13.0.json"))
         .expect("the vectors file is JSON")
 }
 
@@ -77,10 +77,9 @@ fn judge(vector: &Json) -> Option<String> {
     };
     // A record is checked where the vector gives one (Section 11.3).
     let matches = got.len() == expected.len()
-        && got
-            .iter()
-            .zip(&expected)
-            .all(|((p, t, r), (ep, et, er))| p == ep && t == et && er.is_none_or(|er| r == er));
+        && got.iter().zip(&expected).all(|((p, t, r), (ep, et, er))| {
+            p == ep && t == et && er.is_none_or(|er| record::holds(r, er))
+        });
     (!matches).then(|| format!("expected {expected:?}, got {got:?}"))
 }
 
@@ -88,7 +87,7 @@ fn judge(vector: &Json) -> Option<String> {
 #[test]
 fn the_vectors_file_holds_numbered_vectors() {
     let file = file();
-    assert_eq!(file["specVersion"], "0.12.0");
+    assert_eq!(file["specVersion"], "0.13.0");
     for v in file["vectors"].as_array().unwrap() {
         assert!(
             v["id"].is_u64() && v["notation"].is_string() && v["category"].is_string(),
@@ -120,7 +119,7 @@ fn every_vector_passes() {
     );
 }
 
-/// [11.3#23] [10#2] [10.6#1] [10.6#5] [10.6#2] [10.6#7] [10.6#4] [10.6#6] Each level's vectors pass, so the crate claims Level 4.
+/// [11.3#23] [10#2] [10.6#1] [10.6#5] [10.6#2] [10.6#9] [10.6#4] [10.6#6] Each level's vectors pass, so the crate claims Level 4.
 #[test]
 fn every_level_is_reached() {
     let file = file();
@@ -135,10 +134,10 @@ fn every_level_is_reached() {
             assert_eq!(judge(v), None, "level {level} vector {id}");
         }
     }
-    assert!(randsum::CONFORMANCE.starts_with("RDN 0.12.0 Level 4 (Full) conformant"));
+    assert!(randsum::CONFORMANCE.starts_with("RDN 0.13.0 Level 4 (Full) conformant"));
 }
 
-/// [10.6#8] [10.9#1] [10.9#2] [10.9#4] [10.9#5] [10.9#6] [10.9#7] [10.9.1#2] The crate
+/// [10.6#8] [10.9#1] [10.9#2] [10.9#4] [10.9#9] [10.9#10] [10.9.2#2] [10.9.2#4] [10.9#6] [10.9#7] [10.9.1#2] The crate
 /// claims the Records profile beside Level 4: every vector of the level that has a record
 /// is replayed and its record matches, and the adapter sends the record as JSON while
 /// [`randsum::Evaluation`] holds it as [`randsum::Node`]s and [`randsum::Step`]s.
@@ -161,7 +160,7 @@ fn the_records_profile_holds_at_level_4() {
     }
     assert_eq!(
         randsum::CONFORMANCE,
-        "RDN 0.12.0 Level 4 (Full) conformant, with Records"
+        "RDN 0.13.0 Level 4 (Full) conformant, with Records and Descriptions"
     );
 }
 
@@ -246,7 +245,7 @@ fn the_vectors_file_is_the_served_one() {
     let file = file();
     assert_eq!(
         file["$id"],
-        "https://notation.randsum.dev/conformance/v0.12.0.json"
+        "https://notation.randsum.dev/conformance/v0.13.0.json"
     );
     assert_eq!(
         file["$schema"],
