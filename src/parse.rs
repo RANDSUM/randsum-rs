@@ -304,6 +304,13 @@ impl Parser {
             }
             Operand::BareCondition => self.len_condition(at),
             Operand::BareConditionOpt => optional(self.len_condition(at)),
+            Operand::Comparison => {
+                let op = self.len_op(at, true);
+                if op == 0 {
+                    return None;
+                }
+                Some(op + digits(at + op)?)
+            }
             Operand::LimitCondition => {
                 let n = self.len_positive(at)?;
                 let op = self.len_op(at + n, true);
@@ -651,6 +658,7 @@ impl Parser {
                     | Rule::ModDropHighest
                     | Rule::AltDrop
                     | Rule::ModCount
+                    | Rule::AltTarget
             ) || (m.token.rule == Rule::AltCount && m.operand.0 < m.operand.1);
             if !allowed {
                 return Err(Error::invalid(format!(
@@ -670,6 +678,7 @@ impl Parser {
             let modifier = match m.token.rule {
                 Rule::ModCount => Modifier::Count(self.operand(m, Self::condition_block)?),
                 Rule::AltCount => Modifier::Count(vec![self.operand(m, Self::condition)?]),
+                Rule::AltTarget => Modifier::Count(vec![self.target(m)?]),
                 _ => self
                     .modifier_from(
                         m,
@@ -822,6 +831,8 @@ impl Parser {
             annotation: None,
         };
         let mut pending = Pending::default();
+        // Whether the last token was an explosion that ends without braces (8.9).
+        let mut braceless_explosion = false;
         loop {
             if self.peek() == Some('[') {
                 self.pos += 1;
@@ -857,6 +868,15 @@ impl Parser {
                     "a repeat comes after the annotation (Section 8.8)",
                 ));
             }
+            if m.token.rule == Rule::AltTarget && braceless_explosion {
+                return Err(Error::invalid(
+                    "a condition straight after an explosion without braces could be either's: \
+                     put the explosion's in braces, or write #{...} for a Count (Section 8.9)",
+                ));
+            }
+            braceless_explosion = EXPLOSIONS.contains(&m.token.feature)
+                && m.operand.1 > 0
+                && self.chars.get(m.operand.1 - 1) != Some(&'}');
             self.commit(m)?;
             if let Some(modifier) =
                 self.modifier_from(m, &expression.die, &mut pending, &expression.modifiers)?
@@ -970,6 +990,21 @@ impl Parser {
         } else {
             Op::Bare
         }
+    }
+
+    /// An `alt-target`'s condition: its literal is the operator (Section 8.9).
+    fn target(&mut self, m: Match) -> Result<Condition, Error> {
+        let op = match m.literal {
+            ">=" => Op::Ge,
+            "<=" => Op::Le,
+            ">" => Op::Gt,
+            "<" => Op::Lt,
+            _ => Op::Eq,
+        };
+        Ok(Condition {
+            op,
+            value: self.operand(m, Self::digits)?,
+        })
     }
 
     fn condition(&mut self) -> Result<Condition, Error> {
@@ -1134,7 +1169,7 @@ impl Parser {
             // Alternative spellings (Section 8.9).
             Rule::AltDrop => {
                 let n = self.operand(m, |p| p.count(1))?;
-                if m.literal == "dh" {
+                if m.literal == "dh" || m.literal == "ph" {
                     Modifier::DropHighest(n)
                 } else {
                     Modifier::DropLowest(n)
@@ -1177,7 +1212,11 @@ impl Parser {
             })?,
             Rule::AltClamp => {
                 let n = self.operand(m, Self::digits)?;
-                let op = if m.literal == "min" { Op::Lt } else { Op::Gt };
+                let op = if m.literal.starts_with("mi") {
+                    Op::Lt
+                } else {
+                    Op::Gt
+                };
                 return Self::clamp(at, pending, Condition { op, value: n }, written);
             }
             Rule::AltCount => {
@@ -1216,6 +1255,36 @@ impl Parser {
                 let c = self.operand(m, Self::bare_condition)?;
                 Modifier::SubtractFailures(vec![c.map_or_else(lowest, Ok)?])
             }
+            Rule::AltRerollOnce => {
+                let c = self.operand(m, Self::bare_condition)?;
+                Modifier::RerollOnce(vec![c.map_or_else(lowest, Ok)?])
+            }
+            Rule::AltE | Rule::AltExplodeCompare => {
+                let c = self.operand(m, Self::condition)?;
+                exact_face(die, c)?;
+                Modifier::Explode(Some(vec![c]))
+            }
+            Rule::AltRa => {
+                let c = self.operand(m, Self::condition)?;
+                exact_face(die, c)?;
+                Modifier::ExplodeLimit {
+                    limit: 1,
+                    conditions: Some(vec![c]),
+                }
+            }
+            Rule::AltCompoundCompare => {
+                let c = self.operand(m, Self::condition)?;
+                exact_face(die, c)?;
+                Modifier::Compound(Depth::Conditions(vec![c]))
+            }
+            Rule::AltPenetrateCompare => {
+                let c = self.operand(m, Self::condition)?;
+                exact_face(die, c)?;
+                Modifier::Penetrate(Depth::Conditions(vec![c]))
+            }
+            Rule::AltDropMatch => Modifier::DropIf(vec![self.operand(m, Self::condition)?]),
+            Rule::AltSort => Modifier::Sort(SortOrder::Ascending),
+            Rule::AltTarget => Modifier::Count(vec![self.target(m)?]),
             other => unreachable!("{other:?} is not a modifier"),
         };
         Ok(Some(modifier))
@@ -1331,6 +1400,17 @@ fn walk_dice(
 }
 
 /// An `x` with an exact face names a face from 1 to S (Section 8.9).
+/// Features whose condition a bare comparison straight after them could be (Section 8.9).
+const EXPLOSIONS: [&str; 7] = [
+    "Explode",
+    "Explode Once",
+    "Explode Limit",
+    "Compound",
+    "Penetrate",
+    "Inflation",
+    "Reduction",
+];
+
 fn exact_face(die: &Die, c: Condition) -> Result<(), Error> {
     if !matches!(c.op, Op::Bare | Op::Eq) {
         return Ok(());
@@ -1341,7 +1421,7 @@ fn exact_face(die: &Die, c: Condition) -> Result<(), Error> {
     };
     if c.value < 1 || c.value > sides {
         return Err(Error::invalid(format!(
-            "`x{}` names no face of a {sides}-sided die",
+            "an explosion on {} names no face of a {sides}-sided die (Section 8.9)",
             c.value
         )));
     }
