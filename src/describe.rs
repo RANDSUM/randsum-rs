@@ -20,8 +20,8 @@ fn list(items: &[String], word: &str) -> String {
 
 /// A condition list: `showing`, then the exact values, `N or more`, `more than N`,
 /// `N or less` and `less than N`, in that order. Conditions are alternatives (5.2),
-/// so an operator written twice reads as its wider bound: `{>4,>2}` is `more than 2`,
-/// as the vectors read it.
+/// so an operator written twice reads as its wider bound: `{>4,>2}` is `more than 2`
+/// (RDN 0.13.0 rev. 2).
 fn showing(conditions: &[Condition]) -> String {
     let of = |ops: &[Op]| {
         conditions
@@ -146,15 +146,24 @@ pub(crate) fn modifier(m: &Modifier, die: &Die, member: bool) -> String {
     let sides = die.numbered_sides().unwrap_or(0);
     match m {
         Modifier::Cap(conditions) => {
+            // A bound written twice reads once, as the one that holds (10.9.2):
+            // the least upper bound and the greatest lower bound.
             let upper = conditions
                 .iter()
                 .filter(|c| matches!(c.op, Op::Gt | Op::Ge | Op::Eq | Op::Bare))
-                .map(|c| format!("cap {many} at {}", c.value));
+                .map(|c| c.value)
+                .min()
+                .map(|v| format!("cap {many} at {v}"));
             let lower = conditions
                 .iter()
                 .filter(|c| matches!(c.op, Op::Lt | Op::Le))
-                .map(|c| format!("raise {many} to at least {}", c.value));
-            capital(&list(&upper.chain(lower).collect::<Vec<_>>(), "and"))
+                .map(|c| c.value)
+                .max()
+                .map(|v| format!("raise {many} to at least {v}"));
+            capital(&list(
+                &upper.into_iter().chain(lower).collect::<Vec<_>>(),
+                "and",
+            ))
         }
         Modifier::Replace(rules) => {
             let parts: Vec<String> = rules
