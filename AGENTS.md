@@ -19,7 +19,7 @@ RANDSUM Dice Notation (RDN) 0.13.0 in Rust, written from the specification (`spe
 cargo fmt --check
 cargo clippy --all-targets --features adapter -- -D warnings
 cargo test --features adapter
-cargo build --release --features adapter && npx @randsum/notation-spec@0.8.0 --level 4 --require-claims --descriptions -- target/release/rdn-adapter
+cargo build --release --features adapter && npx @randsum/notation-spec@0.8.2 --level 4 --require-claims --descriptions -- target/release/rdn-adapter
 ```
 
 ## Tests
