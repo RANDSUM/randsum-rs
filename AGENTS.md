@@ -4,7 +4,7 @@ For every coding agent. Instructions only: history is in git.
 
 ## What this is
 
-RANDSUM Dice Notation (RDN) 0.12.0 in Rust, written from the specification (`spec/v0.12.0.md`), not translated from the TypeScript roller (`@randsum/roller`). Where the spec is unclear or the two disagree, follow the spec text and raise it on the spec repository, RANDSUM/notation-spec.
+RANDSUM Dice Notation (RDN) 0.13.0 in Rust, written from the specification (`spec/v0.13.0.md`), not translated from the TypeScript roller (`@randsum/roller`). Where the spec is unclear or the two disagree, follow the spec text and raise it on the spec repository, RANDSUM/notation-spec.
 
 ## Never
 
@@ -19,7 +19,7 @@ RANDSUM Dice Notation (RDN) 0.12.0 in Rust, written from the specification (`spe
 cargo fmt --check
 cargo clippy --all-targets --features adapter -- -D warnings
 cargo test --features adapter
-cargo build --release --features adapter && npx @randsum/notation-spec@0.7.0 --level 4 --require-claims --records -- target/release/rdn-adapter
+cargo build --release --features adapter && npx @randsum/notation-spec@0.8.0 --level 4 --require-claims --descriptions -- target/release/rdn-adapter
 ```
 
 ## Tests

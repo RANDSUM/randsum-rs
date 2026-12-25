@@ -1,5 +1,5 @@
 //! `src/lexicon.rs` is generated from the specification's lexicon,
-//! `spec/lexicon/v0.12.0.json`: the tokens of Appendix F with the operand each
+//! `spec/lexicon/v0.13.0.json`: the tokens of Appendix F with the operand each
 //! takes, and the faceted record of every modifier (Appendix C). The same file
 //! generates the TypeScript roller's lexer, so the two read notation alike.
 //!
@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::fmt::Write as _;
 use std::fs;
 
-const SOURCE: &str = "spec/lexicon/v0.12.0.json";
+const SOURCE: &str = "spec/lexicon/v0.13.0.json";
 const TARGET: &str = "src/lexicon.rs";
 
 /// `Margin of Success` → `MarginOfSuccess`, `mod-keep-lowest` → `ModKeepLowest`.

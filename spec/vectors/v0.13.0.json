@@ -1,7 +1,7 @@
 {
   "$schema": "https://notation.randsum.dev/conformance/conformance.schema.json",
-  "$id": "https://notation.randsum.dev/conformance/v0.12.0.json",
-  "specVersion": "0.12.0",
+  "$id": "https://notation.randsum.dev/conformance/v0.13.0.json",
+  "specVersion": "0.13.0",
   "conformanceLevels": {
     "level1_core": [
       1, 2, 3, 10, 11, 14, 15, 16, 19, 20, 26, 27, 62, 63, 64, 65, 66, 67, 68, 69, 70, 100, 108,
@@ -53,7 +53,8 @@
             "steps": [
               {
                 "pool": [14],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               }
             ]
           }
@@ -80,7 +81,8 @@
             "steps": [
               {
                 "pool": [14],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               }
             ]
           }
@@ -107,7 +109,8 @@
             "steps": [
               {
                 "pool": [3, 5, 2],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               }
             ]
           }
@@ -134,7 +137,8 @@
             "steps": [
               {
                 "pool": [73],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 100-sided die"
               }
             ]
           }
@@ -161,7 +165,8 @@
             "steps": [
               {
                 "pool": [-1, 0, 1, 1],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 Fate dice"
               }
             ]
           }
@@ -188,7 +193,8 @@
             "steps": [
               {
                 "pool": [-2],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 Fate die from -2 to 2"
               }
             ]
           }
@@ -215,12 +221,14 @@
             "steps": [
               {
                 "pool": [6, 3, 5, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Cap",
                 "pool": [5, 3, 5, 5],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Cap dice at 5"
               }
             ]
           }
@@ -247,12 +255,14 @@
             "steps": [
               {
                 "pool": [1, 3, 4, 1],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Replace",
                 "pool": [6, 5, 4, 6],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Replace dice showing 1 with 6 and dice showing 3 with 5"
               }
             ]
           }
@@ -280,12 +290,14 @@
             "steps": [
               {
                 "pool": [1, 3, 5, 2],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Reroll",
                 "pool": [4, 3, 5, 2],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Reroll dice showing 1"
               }
             ]
           }
@@ -312,12 +324,14 @@
             "steps": [
               {
                 "pool": [3, 5, 2, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [3, 5, 6],
-                "origins": [0, 1, 3]
+                "origins": [0, 1, 3],
+                "description": "Drop the lowest die"
               }
             ]
           }
@@ -344,12 +358,14 @@
             "steps": [
               {
                 "pool": [3, 5, 2, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [3, 5, 2],
-                "origins": [0, 1, 2]
+                "origins": [0, 1, 2],
+                "description": "Drop the highest die"
               }
             ]
           }
@@ -377,12 +393,14 @@
             "steps": [
               {
                 "pool": [6, 3, 5, 2],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Explode",
                 "pool": [6, 3, 5, 2, 4],
-                "origins": [0, 1, 2, 3, null]
+                "origins": [0, 1, 2, 3, null],
+                "description": "Explode dice showing their maximum"
               }
             ]
           }
@@ -409,12 +427,14 @@
             "steps": [
               {
                 "pool": [3, 4, 2, 5],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Explode",
                 "pool": [3, 4, 2, 5],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Explode dice showing their maximum"
               }
             ]
           }
@@ -450,7 +470,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -486,7 +507,8 @@
             "steps": [
               {
                 "pool": [4, 5],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -522,7 +544,8 @@
             "steps": [
               {
                 "pool": [2, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -558,7 +581,8 @@
             "steps": [
               {
                 "pool": [4, 5],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -585,13 +609,15 @@
             "steps": [
               {
                 "pool": [8, 3, 10, 7, 2],
-                "origins": [null, null, null, null, null]
+                "origins": [null, null, null, null, null],
+                "description": "Roll 5 10-sided dice"
               },
               {
                 "modifier": "Count",
                 "pool": [8, 3, 10, 7, 2],
                 "origins": [0, 1, 2, 3, 4],
-                "total": 3
+                "total": 3,
+                "description": "Count dice showing 7 or more"
               }
             ]
           }
@@ -618,12 +644,14 @@
             "steps": [
               {
                 "pool": [2, 5, 3, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Keep",
                 "pool": [5, 3, 6],
-                "origins": [1, 2, 3]
+                "origins": [1, 2, 3],
+                "description": "Keep the highest 3 dice"
               }
             ]
           }
@@ -650,12 +678,14 @@
             "steps": [
               {
                 "pool": [2, 5, 3, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Keep",
                 "pool": [2],
-                "origins": [0]
+                "origins": [0],
+                "description": "Keep the lowest die"
               }
             ]
           }
@@ -682,13 +712,15 @@
             "steps": [
               {
                 "pool": [8, 3, 10, 7, 2],
-                "origins": [null, null, null, null, null]
+                "origins": [null, null, null, null, null],
+                "description": "Roll 5 10-sided dice"
               },
               {
                 "modifier": "Count Successes",
                 "pool": [8, 3, 10, 7, 2],
                 "origins": [0, 1, 2, 3, 4],
-                "total": 3
+                "total": 3,
+                "description": "Count dice showing 7 or more"
               }
             ]
           }
@@ -715,13 +747,15 @@
             "steps": [
               {
                 "pool": [8, 3, 10, 1, 2],
-                "origins": [null, null, null, null, null]
+                "origins": [null, null, null, null, null],
+                "description": "Roll 5 10-sided dice"
               },
               {
                 "modifier": "Count Failures",
                 "pool": [8, 3, 10, 1, 2],
                 "origins": [0, 1, 2, 3, 4],
-                "total": 3
+                "total": 3,
+                "description": "Count dice showing 3 or less"
               }
             ]
           }
@@ -748,13 +782,15 @@
             "steps": [
               {
                 "pool": [18],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               },
               {
                 "modifier": "Margin of Success",
                 "pool": [18],
                 "origins": [0],
-                "total": 3
+                "total": 3,
+                "description": "Subtract 15 from the total"
               }
             ]
           }
@@ -781,12 +817,14 @@
             "steps": [
               {
                 "pool": [3, 1, 5, 2],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Sort",
                 "pool": [1, 2, 3, 5],
-                "origins": [1, 3, 0, 2]
+                "origins": [1, 3, 0, 2],
+                "description": "Sort the dice from lowest to highest"
               }
             ]
           }
@@ -822,7 +860,8 @@
             "steps": [
               {
                 "pool": [4, 5],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -849,7 +888,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -876,12 +916,14 @@
             "steps": [
               {
                 "pool": [3, 5, 2, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [3, 5, 6],
-                "origins": [0, 1, 3]
+                "origins": [0, 1, 3],
+                "description": "Drop the lowest die"
               }
             ]
           }
@@ -946,7 +988,8 @@
             "steps": [
               {
                 "pool": [6, 6, 3],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 1 geometric 6-sided die"
               }
             ]
           }
@@ -987,7 +1030,8 @@
             "steps": [
               {
                 "pool": [0],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die from 0 to 5"
               }
             ]
           }
@@ -1015,12 +1059,14 @@
             "steps": [
               {
                 "pool": [3, 3, 5],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Unique",
                 "pool": [3, 4, 5],
-                "origins": [0, 1, 2]
+                "origins": [0, 1, 2],
+                "description": "Reroll repeated values"
               }
             ]
           }
@@ -1048,12 +1094,14 @@
             "steps": [
               {
                 "pool": [6, 3],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               },
               {
                 "modifier": "Compound",
                 "pool": [10, 3],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Compound dice showing their maximum"
               }
             ]
           }
@@ -1081,12 +1129,14 @@
             "steps": [
               {
                 "pool": [6, 3],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               },
               {
                 "modifier": "Penetrate",
                 "pool": [8, 3],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Penetrate dice showing their maximum"
               }
             ]
           }
@@ -1113,12 +1163,14 @@
             "steps": [
               {
                 "pool": [6, 3, 4, 2, 5],
-                "origins": [null, null, null, null, null]
+                "origins": [null, null, null, null, null],
+                "description": "Roll 5 6-sided dice"
               },
               {
                 "modifier": "Wild Die",
                 "pool": [6, 3, 4, 2, 5],
-                "origins": [0, 1, 2, 3, 4]
+                "origins": [0, 1, 2, 3, 4],
+                "description": "Make the last die wild"
               }
             ]
           }
@@ -1146,12 +1198,14 @@
             "steps": [
               {
                 "pool": [6, 2, 5],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Explode Sequence",
                 "pool": [6, 2, 5, 3],
-                "origins": [0, 1, 2, null]
+                "origins": [0, 1, 2, null],
+                "description": "Explode dice showing their maximum through d4, d6 and d8"
               }
             ]
           }
@@ -1187,7 +1241,8 @@
             "steps": [
               {
                 "pool": [3, 5],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -1219,7 +1274,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -1255,22 +1311,26 @@
             "steps": [
               {
                 "pool": [6, 1, 5, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Cap",
                 "pool": [5, 1, 5, 5],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Cap dice at 5"
               },
               {
                 "modifier": "Drop",
                 "pool": [5, 5, 5],
-                "origins": [0, 2, 3]
+                "origins": [0, 2, 3],
+                "description": "Drop the lowest die"
               },
               {
                 "modifier": "Explode",
                 "pool": [5, 5, 5],
-                "origins": [0, 1, 2]
+                "origins": [0, 1, 2],
+                "description": "Explode dice showing their maximum"
               }
             ]
           }
@@ -1299,12 +1359,14 @@
             "steps": [
               {
                 "pool": [1, 3, 5, 4],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Reroll Once",
                 "pool": [2, 3, 5, 4],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Reroll each die showing 1 once"
               }
             ]
           }
@@ -1331,12 +1393,14 @@
             "steps": [
               {
                 "pool": [1, 4, 3, 5, 2, 6],
-                "origins": [null, null, null, null, null, null]
+                "origins": [null, null, null, null, null, null],
+                "description": "Roll 6 6-sided dice"
               },
               {
                 "modifier": "Keep Middle",
                 "pool": [4, 3, 5, 2],
-                "origins": [1, 2, 3, 4]
+                "origins": [1, 2, 3, 4],
+                "description": "Drop the lowest die and the highest die"
               }
             ]
           }
@@ -1363,13 +1427,15 @@
             "steps": [
               {
                 "pool": [8, 1, 10, 7, 2],
-                "origins": [null, null, null, null, null]
+                "origins": [null, null, null, null, null],
+                "description": "Roll 5 10-sided dice"
               },
               {
                 "modifier": "Count",
                 "pool": [8, 1, 10, 7, 2],
                 "origins": [0, 1, 2, 3, 4],
-                "total": 1
+                "total": 1,
+                "description": "Count dice showing 7 or more, less dice showing 2 or less"
               }
             ]
           }
@@ -1431,7 +1497,8 @@
             "steps": [
               {
                 "pool": [-1, 0, 1, 1],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 Fate dice"
               }
             ]
           }
@@ -1467,7 +1534,8 @@
             "steps": [
               {
                 "pool": [73],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 100-sided die"
               }
             ]
           }
@@ -1536,17 +1604,20 @@
             "steps": [
               {
                 "pool": [1, 3, 6, 2],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Explode",
                 "pool": [1, 3, 6, 2, 5],
-                "origins": [0, 1, 2, 3, null]
+                "origins": [0, 1, 2, 3, null],
+                "description": "Explode dice showing their maximum"
               },
               {
                 "modifier": "Reroll",
                 "pool": [4, 3, 6, 2, 5],
-                "origins": [0, 1, 2, 3, 4]
+                "origins": [0, 1, 2, 3, 4],
+                "description": "Reroll dice showing 1"
               }
             ]
           }
@@ -1575,12 +1646,14 @@
             "steps": [
               {
                 "pool": [6, 4, 6],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Explode",
                 "pool": [6, 4, 6, 6, 2, 3],
-                "origins": [0, 1, 2, null, null, null]
+                "origins": [0, 1, 2, null, null, null],
+                "description": "Explode dice showing their maximum"
               }
             ]
           }
@@ -1609,12 +1682,14 @@
             "steps": [
               {
                 "pool": [6, 1],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               },
               {
                 "modifier": "Compound",
                 "pool": [20, 1],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Compound dice showing their maximum"
               }
             ]
           }
@@ -1643,12 +1718,14 @@
             "steps": [
               {
                 "pool": [6, 1],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               },
               {
                 "modifier": "Penetrate",
                 "pool": [16, 1],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Penetrate dice showing their maximum"
               }
             ]
           }
@@ -1677,12 +1754,14 @@
             "steps": [
               {
                 "pool": [1, 1, 3, 4],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Reroll Once",
                 "pool": [1, 2, 3, 4],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Reroll each die showing 1 once"
               }
             ]
           }
@@ -1728,12 +1807,14 @@
             "steps": [
               {
                 "pool": [6, 1, 3, 2],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [6, 3, 2],
-                "origins": [0, 2, 3]
+                "origins": [0, 2, 3],
+                "description": "Drop the lowest die"
               }
             ]
           }
@@ -1761,12 +1842,14 @@
             "steps": [
               {
                 "pool": [1, 5, 1],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [5, 1],
-                "origins": [1, 2]
+                "origins": [1, 2],
+                "description": "Drop the lowest die"
               }
             ]
           }
@@ -1794,12 +1877,14 @@
             "steps": [
               {
                 "pool": [3, 5, 2, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [5, 6],
-                "origins": [1, 3]
+                "origins": [1, 3],
+                "description": "Drop the lowest 2 dice"
               }
             ]
           }
@@ -1826,12 +1911,14 @@
             "steps": [
               {
                 "pool": [5, 1, 5, 3],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Keep",
                 "pool": [1, 3],
-                "origins": [1, 3]
+                "origins": [1, 3],
+                "description": "Keep the lowest 2 dice"
               }
             ]
           }
@@ -1868,7 +1955,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           },
@@ -1876,7 +1964,8 @@
             "steps": [
               {
                 "pool": [8],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 8-sided die"
               }
             ]
           }
@@ -1923,7 +2012,8 @@
             "steps": [
               {
                 "pool": [10],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               }
             ]
           },
@@ -1931,7 +2021,8 @@
             "steps": [
               {
                 "pool": [1],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -1959,7 +2050,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -1996,7 +2088,8 @@
             "steps": [
               {
                 "pool": [1],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -2042,7 +2135,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -2070,12 +2164,14 @@
             "steps": [
               {
                 "pool": [1, 5, 2, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [5, 6],
-                "origins": [1, 3]
+                "origins": [1, 3],
+                "description": "Drop dice showing less than 3"
               }
             ]
           }
@@ -2102,12 +2198,14 @@
             "steps": [
               {
                 "pool": [1, 2, 5, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [1, 2],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Drop dice showing more than 2"
               }
             ]
           }
@@ -2136,12 +2234,14 @@
             "steps": [
               {
                 "pool": [5, 2, 3],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Explode",
                 "pool": [5, 2, 3, 6, 1],
-                "origins": [0, 1, 2, null, null]
+                "origins": [0, 1, 2, null, null],
+                "description": "Explode dice showing more than 4"
               }
             ]
           }
@@ -2169,17 +2269,20 @@
             "steps": [
               {
                 "pool": [6, 2, 3],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [2, 3],
-                "origins": [1, 2]
+                "origins": [1, 2],
+                "description": "Drop the highest die"
               },
               {
                 "modifier": "Explode",
                 "pool": [2, 3],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Explode dice showing their maximum"
               }
             ]
           }
@@ -2208,12 +2311,14 @@
             "steps": [
               {
                 "pool": [1, 2, 5, 6],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Reroll",
                 "pool": [4, 2, 5, 6],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Reroll dice showing less than 3, at most 1 die"
               }
             ]
           }
@@ -2242,12 +2347,14 @@
             "steps": [
               {
                 "pool": [1, 6, 3, 4],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Reroll",
                 "pool": [3, 2, 3, 4],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Reroll dice showing more than 5, or less than 2"
               }
             ]
           }
@@ -2276,12 +2383,14 @@
             "steps": [
               {
                 "pool": [1, 1, 3],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Reroll",
                 "pool": [4, 5, 3],
-                "origins": [0, 1, 2]
+                "origins": [0, 1, 2],
+                "description": "Reroll dice showing 1"
               }
             ]
           }
@@ -2309,13 +2418,15 @@
             "steps": [
               {
                 "pool": [8, 1, 10, 7, 2],
-                "origins": [null, null, null, null, null]
+                "origins": [null, null, null, null, null],
+                "description": "Roll 5 10-sided dice"
               },
               {
                 "modifier": "Count Successes",
                 "pool": [8, 1, 10, 7, 2],
                 "origins": [0, 1, 2, 3, 4],
-                "total": 1
+                "total": 1,
+                "description": "Count dice showing 7 or more, less dice showing 2 or less"
               }
             ]
           }
@@ -2343,12 +2454,14 @@
             "steps": [
               {
                 "pool": [6, 1, 3, 2],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Cap",
                 "pool": [5, 2, 3, 2],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Cap dice at 5 and raise dice to at least 2"
               }
             ]
           }
@@ -2384,7 +2497,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -2429,7 +2543,8 @@
             "steps": [
               {
                 "pool": [1],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -2475,7 +2590,8 @@
             "steps": [
               {
                 "pool": [1],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -2517,7 +2633,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -2545,12 +2662,14 @@
             "steps": [
               {
                 "pool": [3, 1, 5, 2],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Sort",
                 "pool": [5, 3, 2, 1],
-                "origins": [2, 0, 3, 1]
+                "origins": [2, 0, 3, 1],
+                "description": "Sort the dice from highest to lowest"
               }
             ]
           }
@@ -2578,12 +2697,14 @@
             "steps": [
               {
                 "pool": [6, 1],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               },
               {
                 "modifier": "Compound",
                 "pool": [12, 1],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Compound dice showing their maximum, at most 1 time each"
               }
             ]
           }
@@ -2612,12 +2733,14 @@
             "steps": [
               {
                 "pool": [6, 6],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               },
               {
                 "modifier": "Compound",
                 "pool": [14, 9],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Compound dice showing their maximum"
               }
             ]
           }
@@ -2646,12 +2769,14 @@
             "steps": [
               {
                 "pool": [3, 3, 5],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Unique",
                 "pool": [3, 5, 4],
-                "origins": [0, 1, 2]
+                "origins": [0, 1, 2],
+                "description": "Reroll repeated values"
               }
             ]
           }
@@ -2680,12 +2805,14 @@
             "steps": [
               {
                 "pool": [1, 1, 3, 3],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Unique",
                 "pool": [1, 1, 3, 2],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Reroll repeated values except 1"
               }
             ]
           }
@@ -2713,12 +2840,14 @@
             "steps": [
               {
                 "pool": [1, 4, 3, 5, 2, 6],
-                "origins": [null, null, null, null, null, null]
+                "origins": [null, null, null, null, null, null],
+                "description": "Roll 6 6-sided dice"
               },
               {
                 "modifier": "Keep Middle",
                 "pool": [4, 3],
-                "origins": [1, 2]
+                "origins": [1, 2],
+                "description": "Drop the lowest 2 dice and the highest 2 dice"
               }
             ]
           }
@@ -2745,7 +2874,8 @@
             "steps": [
               {
                 "pool": [-1, 1],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 Fate dice"
               }
             ]
           }
@@ -2773,12 +2903,14 @@
             "steps": [
               {
                 "pool": [3, 4, 6],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Wild Die",
                 "pool": [3, 4, 14],
-                "origins": [0, 1, 2]
+                "origins": [0, 1, 2],
+                "description": "Make the last die wild"
               }
             ]
           }
@@ -2806,12 +2938,14 @@
             "steps": [
               {
                 "pool": [3, 5, 1],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Wild Die",
                 "pool": [3],
-                "origins": [0]
+                "origins": [0],
+                "description": "Make the last die wild"
               }
             ]
           }
@@ -2840,12 +2974,14 @@
             "steps": [
               {
                 "pool": [5, 1],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               },
               {
                 "modifier": "Compound",
                 "pool": [13, 1],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Compound dice showing more than 4"
               }
             ]
           }
@@ -2873,12 +3009,14 @@
             "steps": [
               {
                 "pool": [5, 1],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               },
               {
                 "modifier": "Penetrate",
                 "pool": [11, 1],
-                "origins": [0, 1]
+                "origins": [0, 1],
+                "description": "Penetrate dice showing more than 4"
               }
             ]
           }
@@ -2905,13 +3043,15 @@
             "steps": [
               {
                 "pool": [6, 2],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 1 geometric 6-sided die"
               },
               {
                 "modifier": "Margin of Success",
                 "pool": [6, 2],
                 "origins": [0, 1],
-                "total": 5
+                "total": 5,
+                "description": "Subtract 3 from the total"
               }
             ]
           }
@@ -2940,12 +3080,14 @@
             "steps": [
               {
                 "pool": [6],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               },
               {
                 "modifier": "Inflation",
                 "pool": [6, 8, 3],
-                "origins": [0, null, null]
+                "origins": [0, null, null],
+                "description": "Explode dice showing their maximum through d8, d10, d12, d20 and d100"
               }
             ]
           }
@@ -2974,12 +3116,14 @@
             "steps": [
               {
                 "pool": [6],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               },
               {
                 "modifier": "Reduction",
                 "pool": [6, 2],
-                "origins": [0, null]
+                "origins": [0, null],
+                "description": "Explode dice showing their maximum through d4"
               }
             ]
           }
@@ -3045,7 +3189,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -3120,12 +3265,14 @@
                 "steps": [
                   {
                     "pool": [6, 1, 3, 2],
-                    "origins": [null, null, null, null]
+                    "origins": [null, null, null, null],
+                    "description": "Roll 4 6-sided dice"
                   },
                   {
                     "modifier": "Drop",
                     "pool": [6, 3, 2],
-                    "origins": [0, 2, 3]
+                    "origins": [0, 2, 3],
+                    "description": "Drop the lowest die"
                   }
                 ]
               }
@@ -3146,12 +3293,14 @@
                 "steps": [
                   {
                     "pool": [4, 4, 2, 5],
-                    "origins": [null, null, null, null]
+                    "origins": [null, null, null, null],
+                    "description": "Roll 4 6-sided dice"
                   },
                   {
                     "modifier": "Drop",
                     "pool": [4, 4, 5],
-                    "origins": [0, 1, 3]
+                    "origins": [0, 1, 3],
+                    "description": "Drop the lowest die"
                   }
                 ]
               }
@@ -3192,7 +3341,8 @@
                 "steps": [
                   {
                     "pool": [1, 2],
-                    "origins": [null, null]
+                    "origins": [null, null],
+                    "description": "Roll 2 6-sided dice"
                   }
                 ]
               }
@@ -3222,7 +3372,8 @@
                 "steps": [
                   {
                     "pool": [3, 4],
-                    "origins": [null, null]
+                    "origins": [null, null],
+                    "description": "Roll 2 6-sided dice"
                   }
                 ]
               }
@@ -3252,7 +3403,8 @@
                 "steps": [
                   {
                     "pool": [5, 6],
-                    "origins": [null, null]
+                    "origins": [null, null],
+                    "description": "Roll 2 6-sided dice"
                   }
                 ]
               }
@@ -3280,12 +3432,14 @@
             "steps": [
               {
                 "pool": [4, 17],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 20-sided dice"
               },
               {
                 "modifier": "Keep",
                 "pool": [17],
-                "origins": [1]
+                "origins": [1],
+                "description": "Keep the highest die"
               }
             ]
           }
@@ -3313,12 +3467,14 @@
             "steps": [
               {
                 "pool": [2, 6, 3, 5],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [2, 3, 5],
-                "origins": [0, 2, 3]
+                "origins": [0, 2, 3],
+                "description": "Drop the highest die"
               }
             ]
           }
@@ -3346,12 +3502,14 @@
             "steps": [
               {
                 "pool": [7, 1, 9, 2],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 10-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [7, 9],
-                "origins": [0, 2]
+                "origins": [0, 2],
+                "description": "Drop the lowest 2 dice"
               }
             ]
           }
@@ -3380,12 +3538,14 @@
             "steps": [
               {
                 "pool": [2],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               },
               {
                 "modifier": "Reroll Once",
                 "pool": [1],
-                "origins": [0]
+                "origins": [0],
+                "description": "Reroll each die showing less than 3 once"
               }
             ]
           }
@@ -3414,18 +3574,21 @@
             "steps": [
               {
                 "pool": [10, 3, 8, 1, 9],
-                "origins": [null, null, null, null, null]
+                "origins": [null, null, null, null, null],
+                "description": "Roll 5 10-sided dice"
               },
               {
                 "modifier": "Explode",
                 "pool": [10, 3, 8, 1, 9, 4],
-                "origins": [0, 1, 2, 3, 4, null]
+                "origins": [0, 1, 2, 3, 4, null],
+                "description": "Explode dice showing 10"
               },
               {
                 "modifier": "Count",
                 "pool": [10, 3, 8, 1, 9, 4],
                 "origins": [0, 1, 2, 3, 4, 5],
-                "total": 3
+                "total": 3,
+                "description": "Count dice showing 8 or more"
               }
             ]
           }
@@ -3453,12 +3616,14 @@
             "steps": [
               {
                 "pool": [1, 2, 7, 10],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 10-sided dice"
               },
               {
                 "modifier": "Cap",
                 "pool": [3, 3, 7, 10],
-                "origins": [0, 1, 2, 3]
+                "origins": [0, 1, 2, 3],
+                "description": "Raise dice to at least 3"
               }
             ]
           }
@@ -3486,13 +3651,15 @@
             "steps": [
               {
                 "pool": [6, 6, 1, 3],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Count Successes",
                 "pool": [6, 6, 1, 3],
                 "origins": [0, 1, 2, 3],
-                "total": 1
+                "total": 1,
+                "description": "Count dice showing 6 or more, less dice showing 1 or less"
               }
             ]
           }
@@ -3523,12 +3690,14 @@
             "steps": [
               {
                 "pool": [10, 3, 10, 5, 1, 2],
-                "origins": [null, null, null, null, null, null]
+                "origins": [null, null, null, null, null, null],
+                "description": "Roll 6 10-sided dice"
               },
               {
                 "modifier": "Explode Once",
                 "pool": [10, 3, 10, 5, 1, 2, 10, 4],
-                "origins": [0, 1, 2, 3, 4, 5, null, null]
+                "origins": [0, 1, 2, 3, 4, 5, null, null],
+                "description": "Explode each die showing its maximum once"
               }
             ]
           }
@@ -3557,12 +3726,14 @@
             "steps": [
               {
                 "pool": [10, 3, 4, 5, 6, 2],
-                "origins": [null, null, null, null, null, null]
+                "origins": [null, null, null, null, null, null],
+                "description": "Roll 6 10-sided dice"
               },
               {
                 "modifier": "Explode Limit",
                 "pool": [10, 3, 4, 5, 6, 2, 10, 10, 10, 10, 10],
-                "origins": [0, 1, 2, 3, 4, 5, null, null, null, null, null]
+                "origins": [0, 1, 2, 3, 4, 5, null, null, null, null, null],
+                "description": "Explode dice showing 10, at most 5 new dice"
               }
             ]
           }
@@ -3590,13 +3761,15 @@
             "steps": [
               {
                 "pool": [1, 4, 6],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Subtract Failures",
                 "pool": [1, 4, 6],
                 "origins": [0, 1, 2],
-                "total": 9
+                "total": 9,
+                "description": "Subtract dice showing less than 3 from the total"
               }
             ]
           }
@@ -3624,13 +3797,15 @@
             "steps": [
               {
                 "pool": [6, 6, 1, 3],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Deduct Failures",
                 "pool": [6, 6, 1, 3],
                 "origins": [0, 1, 2, 3],
-                "total": 14
+                "total": 14,
+                "description": "Count each die showing 1 as -1"
               }
             ]
           }
@@ -3657,17 +3832,20 @@
             "steps": [
               {
                 "pool": [1, 6, 3, 4],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [6, 3, 4],
-                "origins": [1, 2, 3]
+                "origins": [1, 2, 3],
+                "description": "Drop the lowest die"
               },
               {
                 "modifier": "Explode",
                 "pool": [6, 3, 4, 2],
-                "origins": [0, 1, 2, null]
+                "origins": [0, 1, 2, null],
+                "description": "Explode dice showing their maximum"
               }
             ]
           }
@@ -3696,17 +3874,20 @@
             "steps": [
               {
                 "pool": [1, 1, 4, 5],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Drop",
                 "pool": [1, 4, 5],
-                "origins": [1, 2, 3]
+                "origins": [1, 2, 3],
+                "description": "Drop the lowest die"
               },
               {
                 "modifier": "Reroll",
                 "pool": [3, 4, 5],
-                "origins": [0, 1, 2]
+                "origins": [0, 1, 2],
+                "description": "Reroll dice showing 1"
               }
             ]
           }
@@ -3781,7 +3962,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -3942,7 +4124,8 @@
             "steps": [
               {
                 "pool": [5],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 8-sided die"
               }
             ]
           }
@@ -3992,7 +4175,8 @@
             "steps": [
               {
                 "pool": [5],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 8-sided die"
               }
             ]
           }
@@ -4028,7 +4212,8 @@
             "steps": [
               {
                 "pool": [4],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -4065,7 +4250,8 @@
             "steps": [
               {
                 "pool": [4],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -4114,7 +4300,8 @@
             "steps": [
               {
                 "pool": [1],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -4164,7 +4351,8 @@
             "steps": [
               {
                 "pool": [1],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -4209,7 +4397,8 @@
             "steps": [
               {
                 "pool": [4],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -4249,7 +4438,8 @@
             "steps": [
               {
                 "pool": [4],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -4287,7 +4477,8 @@
             "steps": [
               {
                 "pool": [3],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           },
@@ -4295,7 +4486,8 @@
             "steps": [
               {
                 "pool": [2],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 4-sided die"
               }
             ]
           }
@@ -4336,7 +4528,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -4388,7 +4581,8 @@
             "steps": [
               {
                 "pool": [10],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               }
             ]
           },
@@ -4396,7 +4590,8 @@
             "steps": [
               {
                 "pool": [3, 4],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Roll 2 6-sided dice"
               }
             ]
           }
@@ -4433,7 +4628,8 @@
             "steps": [
               {
                 "pool": [10],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               }
             ]
           }
@@ -4468,12 +4664,14 @@
           "steps": [
             {
               "pool": [10, 18],
-              "origins": [null, null]
+              "origins": [null, null],
+              "description": "Total each member"
             },
             {
               "modifier": "Keep",
               "pool": [18],
-              "origins": [1]
+              "origins": [1],
+              "description": "Keep the highest member"
             }
           ],
           "value": 18
@@ -4483,7 +4681,8 @@
             "steps": [
               {
                 "pool": [1, 2, 3, 4],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               }
             ]
           },
@@ -4491,7 +4690,8 @@
             "steps": [
               {
                 "pool": [5, 6, 7],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 8-sided dice"
               }
             ]
           }
@@ -4529,12 +4729,14 @@
             "steps": [
               {
                 "pool": [15, 7],
-                "origins": [null, null]
+                "origins": [null, null],
+                "description": "Total each member"
               },
               {
                 "modifier": "Keep",
                 "pool": [7],
-                "origins": [1]
+                "origins": [1],
+                "description": "Keep the lowest member"
               }
             ],
             "value": 7
@@ -4550,7 +4752,8 @@
             "steps": [
               {
                 "pool": [15],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               }
             ]
           },
@@ -4558,7 +4761,8 @@
             "steps": [
               {
                 "pool": [7],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               }
             ]
           }
@@ -4597,12 +4801,14 @@
           "steps": [
             {
               "pool": [2, 5, 9],
-              "origins": [null, null, null]
+              "origins": [null, null, null],
+              "description": "Total each member"
             },
             {
               "modifier": "Drop",
               "pool": [5, 9],
-              "origins": [1, 2]
+              "origins": [1, 2],
+              "description": "Drop the lowest member"
             }
           ],
           "value": 14
@@ -4612,7 +4818,8 @@
             "steps": [
               {
                 "pool": [2],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           },
@@ -4620,7 +4827,8 @@
             "steps": [
               {
                 "pool": [5],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 8-sided die"
               }
             ]
           },
@@ -4628,7 +4836,8 @@
             "steps": [
               {
                 "pool": [9],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 10-sided die"
               }
             ]
           }
@@ -4667,13 +4876,15 @@
           "steps": [
             {
               "pool": [6, 15, 9],
-              "origins": [null, null, null]
+              "origins": [null, null, null],
+              "description": "Total each member"
             },
             {
               "modifier": "Count",
               "pool": [6, 15, 9],
               "origins": [0, 1, 2],
-              "total": 1
+              "total": 1,
+              "description": "Count members showing 10 or more"
             }
           ],
           "value": 1
@@ -4683,7 +4894,8 @@
             "steps": [
               {
                 "pool": [1, 2, 3],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               }
             ]
           },
@@ -4691,7 +4903,8 @@
             "steps": [
               {
                 "pool": [4, 5, 6],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               }
             ]
           },
@@ -4699,7 +4912,8 @@
             "steps": [
               {
                 "pool": [3, 3, 3],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               }
             ]
           }
@@ -4742,12 +4956,14 @@
           "steps": [
             {
               "pool": [4, 5],
-              "origins": [null, null]
+              "origins": [null, null],
+              "description": "Total each member"
             },
             {
               "modifier": "Keep",
               "pool": [5],
-              "origins": [1]
+              "origins": [1],
+              "description": "Keep the highest member"
             }
           ],
           "value": 5
@@ -4757,7 +4973,8 @@
             "steps": [
               {
                 "pool": [2],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           }
@@ -4792,12 +5009,14 @@
           "steps": [
             {
               "pool": [3, 7],
-              "origins": [null, null]
+              "origins": [null, null],
+              "description": "Total each member"
             },
             {
               "modifier": "Keep",
               "pool": [7],
-              "origins": [1]
+              "origins": [1],
+              "description": "Keep the highest member"
             }
           ],
           "value": 7
@@ -4807,7 +5026,8 @@
             "steps": [
               {
                 "pool": [3],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 6-sided die"
               }
             ]
           },
@@ -4815,7 +5035,8 @@
             "steps": [
               {
                 "pool": [7],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 8-sided die"
               }
             ]
           }
@@ -4854,13 +5075,15 @@
           "steps": [
             {
               "pool": [6, 15, 9],
-              "origins": [null, null, null]
+              "origins": [null, null, null],
+              "description": "Total each member"
             },
             {
               "modifier": "Count",
               "pool": [6, 15, 9],
               "origins": [0, 1, 2],
-              "total": 1
+              "total": 1,
+              "description": "Count members showing 10 or more"
             }
           ],
           "value": 1
@@ -4870,7 +5093,8 @@
             "steps": [
               {
                 "pool": [1, 2, 3],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               }
             ]
           },
@@ -4878,7 +5102,8 @@
             "steps": [
               {
                 "pool": [4, 5, 6],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               }
             ]
           },
@@ -4886,7 +5111,8 @@
             "steps": [
               {
                 "pool": [3, 3, 3],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               }
             ]
           }
@@ -4913,7 +5139,8 @@
             "steps": [
               {
                 "pool": [1, 0, 1, 1],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Flip 4 coins"
               }
             ]
           }
@@ -4941,13 +5168,15 @@
             "steps": [
               {
                 "pool": [1, 0, 1],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Flip 3 coins"
               },
               {
                 "modifier": "Count",
                 "pool": [1, 0, 1],
                 "origins": [0, 1, 2],
-                "total": 2
+                "total": 2,
+                "description": "Count dice showing 1"
               }
             ]
           }
@@ -4975,13 +5204,15 @@
             "steps": [
               {
                 "pool": [1, 0, 0],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Flip 3 coins"
               },
               {
                 "modifier": "Count",
                 "pool": [1, 0, 0],
                 "origins": [0, 1, 2],
-                "total": 2
+                "total": 2,
+                "description": "Count dice showing 0"
               }
             ]
           }
@@ -5010,12 +5241,14 @@
             "steps": [
               {
                 "pool": [6, 2, 6, 3],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Explode Once",
                 "pool": [6, 2, 6, 3, 6, 1],
-                "origins": [0, 1, 2, 3, null, null]
+                "origins": [0, 1, 2, 3, null, null],
+                "description": "Explode each die showing its maximum once"
               }
             ]
           }
@@ -5044,12 +5277,14 @@
             "steps": [
               {
                 "pool": [6, 6, 6, 1],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Explode Limit",
                 "pool": [6, 6, 6, 1, 6, 6],
-                "origins": [0, 1, 2, 3, null, null]
+                "origins": [0, 1, 2, 3, null, null],
+                "description": "Explode dice showing their maximum, at most 2 new dice"
               }
             ]
           }
@@ -5077,13 +5312,15 @@
             "steps": [
               {
                 "pool": [1, 4, 2],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Subtract Failures",
                 "pool": [1, 4, 2],
                 "origins": [0, 1, 2],
-                "total": 1
+                "total": 1,
+                "description": "Subtract dice showing less than 3 from the total"
               }
             ]
           }
@@ -5111,13 +5348,15 @@
             "steps": [
               {
                 "pool": [1, 4, 6],
-                "origins": [null, null, null]
+                "origins": [null, null, null],
+                "description": "Roll 3 6-sided dice"
               },
               {
                 "modifier": "Subtract Failures",
                 "pool": [1, 4, 6],
                 "origins": [0, 1, 2],
-                "total": 9
+                "total": 9,
+                "description": "Subtract dice showing 1 from the total"
               }
             ]
           }
@@ -5145,13 +5384,15 @@
             "steps": [
               {
                 "pool": [6, 6, 1, 3],
-                "origins": [null, null, null, null]
+                "origins": [null, null, null, null],
+                "description": "Roll 4 6-sided dice"
               },
               {
                 "modifier": "Deduct Failures",
                 "pool": [6, 6, 1, 3],
                 "origins": [0, 1, 2, 3],
-                "total": 14
+                "total": 14,
+                "description": "Count each die showing 1 as -1"
               }
             ]
           }
@@ -5178,13 +5419,15 @@
             "steps": [
               {
                 "pool": [10],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               },
               {
                 "modifier": "Margin Below",
                 "pool": [10],
                 "origins": [0],
-                "total": 5
+                "total": 5,
+                "description": "Subtract the total from 15"
               }
             ]
           }
@@ -5212,13 +5455,15 @@
             "steps": [
               {
                 "pool": [10],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               },
               {
                 "modifier": "Margin Below",
                 "pool": [10],
                 "origins": [0],
-                "total": 5
+                "total": 5,
+                "description": "Subtract the total from 15"
               }
             ]
           }
@@ -5245,13 +5490,15 @@
             "steps": [
               {
                 "pool": [10],
-                "origins": [null]
+                "origins": [null],
+                "description": "Roll 1 20-sided die"
               },
               {
                 "modifier": "Margin of Success",
                 "pool": [10],
                 "origins": [0],
-                "total": -5
+                "total": -5,
+                "description": "Subtract 15 from the total"
               }
             ]
           }

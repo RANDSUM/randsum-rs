@@ -339,3 +339,53 @@ fn a_roll_records_each_step_and_the_arithmetic() {
     assert!(matches!(left.kind, NodeKind::Parenthesis(_)) && left.value == Some(9));
     assert_eq!((&right.kind, right.value), (&NodeKind::Number, Some(2)));
 }
+
+/// [10.9.2#22] A draw die's first step reads as values drawn without replacement;
+/// the shared tests can't replay a draw, so it is checked here. Each step carries its
+/// sentence in [`randsum::Step::description`].
+#[test]
+fn a_draw_describes_its_values() {
+    let roll = accepted("3DD6")
+        .roll_with(&mut Replay::new(vec![2, 5, 1]), Limits::default())
+        .unwrap();
+    assert_eq!(
+        roll.evaluations[0].expressions[0].steps[0].description,
+        "Draw 3 values from 1 to 6 without replacement"
+    );
+    let roll = accepted("1DD6")
+        .roll_with(&mut Replay::new(vec![2]), Limits::default())
+        .unwrap();
+    assert_eq!(
+        roll.evaluations[0].expressions[0].steps[0].description,
+        "Draw 1 value from 1 to 6 without replacement"
+    );
+}
+
+/// An operator written twice reads once, with the bound that matches more values,
+/// and Cap with the bound that holds (RDN 0.13.0 rev. 2, Section 10.9.2).
+#[test]
+fn a_repeated_bound_reads_once() {
+    let described = |notation: &str, rolls: Vec<i64>| {
+        accepted(notation)
+            .roll_with(&mut Replay::new(rolls), Limits::default())
+            .unwrap()
+            .evaluations[0]
+            .expressions[0]
+            .steps[1]
+            .description
+            .clone()
+    };
+    assert_eq!(
+        described("4d6D{>4,>2}", vec![1, 2, 5, 6]),
+        "Drop dice showing more than 2"
+    );
+    assert_eq!(
+        described("4d6D{<2,<4}", vec![1, 2, 5, 6]),
+        "Drop dice showing less than 4"
+    );
+    assert_eq!(described("4d6C{>5,>3}", vec![1, 2, 5, 6]), "Cap dice at 3");
+    assert_eq!(
+        described("4d6C{<2,<3}", vec![1, 2, 5, 6]),
+        "Raise dice to at least 3"
+    );
+}

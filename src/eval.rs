@@ -1,6 +1,7 @@
 //! Rolling a parsed notation (Sections 6 and 9).
 
 use crate::classify::{ModifierKind, Stage};
+use crate::describe;
 use crate::error::Error;
 use crate::model::{
     BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
@@ -46,6 +47,8 @@ pub struct Step {
     /// Count Failures, Subtract Failures, Deduct Failures, Margin of Success and
     /// Margin Below.
     pub total: Option<i64>,
+    /// What the step did, in the sentence Table 10.3 gives for it (Section 10.9.2).
+    pub description: String,
 }
 
 /// One node of the expression, with the value it produced (Section 10.9.1, Table 10.2).
@@ -369,21 +372,21 @@ impl Roller<'_> {
             });
         };
         let mut pool = Pool::rolled(totals);
-        let mut steps = vec![pool.step(None, None)];
+        let mut steps = vec![pool.step(None, None, describe::GROUP_TOTALS.into())];
         let mut counted = None;
         for m in &g.modifiers {
             pool.restart();
+            let unit = Die::Standard {
+                quantity: 1,
+                sides: 1,
+            };
             if let Modifier::Count(conditions) = m {
                 let n = count(conditions, &pool.values).ok_or_else(overflow)?;
                 counted = Some(n);
-                steps.push(pool.step(Some(m.kind()), Some(n)));
+                steps.push(pool.step(Some(m.kind()), Some(n), describe::modifier(m, &unit, true)));
             } else {
-                let unit = Die::Standard {
-                    quantity: 1,
-                    sides: 1,
-                };
                 self.pool_modifier(m, &unit, &mut pool)?;
-                steps.push(pool.step(Some(m.kind()), None));
+                steps.push(pool.step(Some(m.kind()), None, describe::modifier(m, &unit, true)));
             }
         }
         let value = match counted {
@@ -495,6 +498,7 @@ impl Roller<'_> {
             }
             let first = Step {
                 modifier: None,
+                description: describe::rolled(&e.die),
                 origins: vec![None; pool.len()],
                 pool: pool.clone(),
                 total: None,
@@ -507,7 +511,7 @@ impl Roller<'_> {
             });
         }
         let mut pool = Pool::rolled(self.initial(&e.die)?);
-        let mut steps = vec![pool.step(None, None)];
+        let mut steps = vec![pool.step(None, None, describe::rolled(&e.die))];
         // The pool phase, in written order (Section 6.3).
         for m in e
             .modifiers
@@ -516,7 +520,7 @@ impl Roller<'_> {
         {
             pool.restart();
             self.pool_modifier(m, &e.die, &mut pool)?;
-            steps.push(pool.step(Some(m.kind()), None));
+            steps.push(pool.step(Some(m.kind()), None, describe::modifier(m, &e.die, false)));
         }
         // The total phase: the sum, then each Stage 3 modifier and Sort, in written order.
         let mut total = pool.sum()?;
@@ -528,7 +532,11 @@ impl Roller<'_> {
             pool.restart();
             total = total_modifier(m, &mut pool, total)?;
             let sets_total = !matches!(m, Modifier::Sort(_));
-            steps.push(pool.step(Some(m.kind()), sets_total.then_some(total)));
+            steps.push(pool.step(
+                Some(m.kind()),
+                sets_total.then_some(total),
+                describe::modifier(m, &e.die, false),
+            ));
         }
         Ok(ExpressionRoll {
             pool: pool.values.into_iter().map(Value::Int).collect(),
@@ -805,9 +813,15 @@ impl Pool {
         self.origins = (0..self.values.len()).map(Some).collect();
     }
 
-    fn step(&self, modifier: Option<ModifierKind>, total: Option<i64>) -> Step {
+    fn step(
+        &self,
+        modifier: Option<ModifierKind>,
+        total: Option<i64>,
+        description: String,
+    ) -> Step {
         Step {
             modifier,
+            description,
             pool: self.values.iter().map(|&v| Value::Int(v)).collect(),
             origins: self.origins.clone(),
             total,

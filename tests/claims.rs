@@ -1,4 +1,4 @@
-//! The shared claim tests of RDN 0.12.0 (`spec/claims/v0.12.0.json`), replayed
+//! The shared claim tests of RDN 0.13.0 (`spec/claims/v0.13.0.json`), replayed
 //! in-process. CI also runs them through `rdn-conformance --require-claims`.
 //!
 //! Each test names the spec claims it backs; `tests/coverage.rs` counts a claim
@@ -15,7 +15,7 @@ use serde_json::Value as Json;
 
 fn file() -> Json {
     serde_json::from_str(&support::lone_surrogates(include_str!(
-        "../spec/claims/v0.12.0.json"
+        "../spec/claims/v0.13.0.json"
     )))
     .expect("the claims file is JSON")
 }
@@ -93,14 +93,14 @@ fn expectations(test: &Json, roll: &Roll, draws: Option<usize>) -> Option<String
     // or of each evaluation of a repeat.
     let records: Vec<Json> = roll.evaluations.iter().map(record::record).collect();
     if let Some(expected) = test.get("expectRecord") {
-        if records.len() != 1 || records[0] != *expected {
+        if records.len() != 1 || !record::holds(&records[0], expected) {
             return Some(format!("expected the record {expected}, got {records:?}"));
         }
     }
     if let Some(results) = test.get("expectResults").and_then(Json::as_array) {
         for (r, got) in results.iter().zip(&records) {
             if let Some(expected) = r.get("record") {
-                if got != expected {
+                if !record::holds(got, expected) {
                     return Some(format!("expected the record {expected}, got {got}"));
                 }
             }
@@ -184,7 +184,7 @@ fn judge(test: &Json) -> Option<String> {
 fn every_shared_claim_test_passes() {
     let file = file();
     let Some(tests) = file.get("tests").and_then(Json::as_array) else {
-        panic!("spec/claims/v0.12.0.json has no tests: run scripts/sync-spec.sh");
+        panic!("spec/claims/v0.13.0.json has no tests: run scripts/sync-spec.sh");
     };
     let failures: Vec<String> = tests
         .iter()
