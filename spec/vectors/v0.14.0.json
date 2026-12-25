@@ -1,7 +1,7 @@
 {
   "$schema": "https://notation.randsum.dev/conformance/conformance.schema.json",
-  "$id": "https://notation.randsum.dev/conformance/v0.13.0.json",
-  "specVersion": "0.13.0",
+  "$id": "https://notation.randsum.dev/conformance/v0.14.0.json",
+  "specVersion": "0.14.0",
   "conformanceLevels": {
     "level1_core": [
       1, 2, 3, 10, 11, 14, 15, 16, 19, 20, 26, 27, 62, 63, 64, 65, 66, 67, 68, 69, 70, 100, 108,

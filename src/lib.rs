@@ -1,6 +1,6 @@
-//! RANDSUM Dice Notation (RDN) 0.13.0 in Rust.
+//! RANDSUM Dice Notation (RDN) 0.14.0 in Rust.
 //!
-//! Written from the specification at <https://notation.randsum.dev/v/0.13.0/>
+//! Written from the specification at <https://notation.randsum.dev/v/0.14.0/>
 //! and checked by its conformance vectors.
 //!
 //! ```
@@ -31,15 +31,16 @@ pub use model::{
 use random::{DieSource, SystemRandom};
 
 /// The version of the specification this crate implements.
-pub const SPEC_VERSION: &str = "0.13.0";
+pub const SPEC_VERSION: &str = "0.14.0";
 
 /// This crate's conformance claim (Sections 10.6 and 10.9).
-pub const CONFORMANCE: &str = "RDN 0.13.0 Level 4 (Full) conformant, with Records and Descriptions";
+pub const CONFORMANCE: &str =
+    "RDN 0.14.0 Level 4 (Full) conformant, with Records, Descriptions and Seeded";
 
 /// Parses and validates `notation` without rolling it.
 ///
 /// # Errors
-/// When the notation is not valid RDN 0.13.0 or passes the default [`Limits`].
+/// When the notation is not valid RDN 0.14.0 or passes the default [`Limits`].
 pub fn parse(notation: &str) -> Result<Notation, Error> {
     parse_with(notation, Limits::default())
 }
