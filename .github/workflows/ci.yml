@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: 22
       - run: cargo build --release --features adapter
-      - run: npx --yes @randsum/notation-spec@0.8.2 --level 4 --require-claims --descriptions -- target/release/rdn-adapter
+      - run: npx --yes @randsum/notation-spec@0.9.0 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
 
   msrv:
     runs-on: ubuntu-latest

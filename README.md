@@ -1,10 +1,10 @@
 # randsum-rs
 
-[![RDN 0.13.0 Level 4: Full](https://notation.randsum.dev/badges/v0.13.0/level-4.svg)](https://notation.randsum.dev/v/0.13.0/#10-conformance-levels)
+[![RDN 0.14.0 Level 4: Full](https://notation.randsum.dev/badges/v0.14.0/level-4.svg)](https://notation.randsum.dev/v/0.14.0/#10-conformance-levels)
 
-RANDSUM Dice Notation (RDN) 0.13.0 in Rust: a parser and roller for dice notation such as `4d6L`, `(1d8+4)*2` and `{4d6,3d8}kh`, written from the [specification](https://notation.randsum.dev/v/0.13.0/) and checked by its conformance vectors and claim tests. It has no dependencies.
+RANDSUM Dice Notation (RDN) 0.14.0 in Rust: a parser and roller for dice notation such as `4d6L`, `(1d8+4)*2` and `{4d6,3d8}kh`, written from the [specification](https://notation.randsum.dev/v/0.14.0/) and checked by its conformance vectors and claim tests. It has no dependencies.
 
-RDN 0.13.0 Level 4 (Full) conformant, with Records and Descriptions.
+RDN 0.14.0 Level 4 (Full) conformant, with Records, Descriptions and Seeded.
 
 ```rust
 use randsum::random::Replay;
@@ -44,7 +44,7 @@ Every value is a 64-bit integer; an operand, pool value or total past that range
 
 ## The shared lexicon
 
-`src/lexicon.rs` is generated from the specification's lexicon (`spec/lexicon/v0.13.0.json`), the same file the TypeScript roller's lexer is generated from: every token of the grammar, the operand it takes and the modifier it spells, and each modifier's classification. The parser matches die cores and modifiers against that table, longest token first. After a spec update, `RDN_REGEN=1 cargo test --test lexicon` regenerates it.
+`src/lexicon.rs` is generated from the specification's lexicon (`spec/lexicon/v0.14.0.json`), the same file the TypeScript roller's lexer is generated from: every token of the grammar, the operand it takes and the modifier it spells, and each modifier's classification. The parser matches die cores and modifiers against that table, longest token first. After a spec update, `RDN_REGEN=1 cargo test --test lexicon` regenerates it.
 
 ## Choices the specification leaves to implementations
 

@@ -9,7 +9,8 @@
 //! the pool, total and roll record (the Records profile, Section 10.9.1), each
 //! evaluation of a repeat, or an error. The request's
 //! roll fields, joined in order, are replayed as the die values; a request
-//! with `"random": true` is rolled with the crate's random source instead.
+//! with `"random": true` is rolled with the crate's random source instead,
+//! started from its `seed` when it has one (the Seeded profile, Section 10.9.3).
 
 use std::io::{self, BufRead, Write};
 
@@ -83,8 +84,10 @@ fn respond(request: &Json) -> Json {
     let repeated = !parsed.repeats.is_empty();
     let limits = randsum::Limits::default();
     let random = request.get("random").and_then(Json::as_bool) == Some(true);
+    let seed = request.get("seed").and_then(Json::as_u64);
     let (result, draws) = if random {
-        (parsed.roll_with(&mut SystemRandom::new(), limits), None)
+        let mut source = seed.map_or_else(SystemRandom::new, SystemRandom::seeded);
+        (parsed.roll_with(&mut source, limits), None)
     } else {
         let mut replay = Replay::new(queue(request));
         let result = parsed.roll_with(&mut replay, limits);

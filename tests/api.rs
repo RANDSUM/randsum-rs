@@ -179,7 +179,7 @@ fn draw_dice_shuffle_without_bias() {
     }
 }
 
-/// [13.4#8] [13.4#9] [13.4#5] [13.4#6] [13.4#7] [13.4#10] A caller that supplies the source chooses every result;
+/// [13.4#11] [10.9.3#11] [13.4#9] [13.4#5] [13.4#6] [13.4#7] [13.4#10] A caller that supplies the source chooses every result;
 /// the default source is documented as not cryptographically secure.
 #[test]
 fn the_caller_chooses_the_source() {
