@@ -1,20 +1,50 @@
 //! A parsed notation: what [`parse`](crate::parse) returns.
 
 use crate::classify::ModifierKind;
+use crate::error::Error;
 
 /// A whole RDN string: an arithmetic expression, then any repeats.
+///
+/// Only [`parse`](crate::parse) makes one, so every `Notation` has passed its checks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notation {
-    /// The expression.
-    pub expression: Expr,
-    /// The repeat counts as written (`x2x3` is `[2, 3]`); empty when not repeated.
-    pub repeats: Vec<u64>,
+    expression: Expr,
+    repeats: Vec<u64>,
 }
 
 impl Notation {
+    pub(crate) fn new(expression: Expr, repeats: Vec<u64>) -> Self {
+        Notation {
+            expression,
+            repeats,
+        }
+    }
+
+    /// The expression.
+    pub fn expression(&self) -> &Expr {
+        &self.expression
+    }
+
+    /// The repeat counts as written (`x2x3` is `[2, 3]`); empty when not repeated.
+    pub fn repeats(&self) -> &[u64] {
+        &self.repeats
+    }
+
+    pub(crate) fn expression_mut(&mut self) -> &mut Expr {
+        &mut self.expression
+    }
+
     /// How many times the notation is evaluated: the product of its repeats.
-    pub fn evaluations(&self) -> u64 {
-        self.repeats.iter().product()
+    ///
+    /// # Errors
+    /// When the product passes the range of a 64-bit integer.
+    pub fn evaluations(&self) -> Result<u64, Error> {
+        self.repeats
+            .iter()
+            .try_fold(1u64, |a, &r| a.checked_mul(r))
+            .ok_or_else(|| {
+                Error::limit("the repeats' product passes the range of a 64-bit integer")
+            })
     }
 
     /// Every die expression, in written order.
@@ -27,6 +57,7 @@ impl Notation {
 
 /// An arithmetic expression (Section 8.7).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Expr {
     /// A die expression.
     Dice(DieExpression),
@@ -79,6 +110,7 @@ impl Expr {
 
 /// An arithmetic operator (Section 8.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BinaryOp {
     /// `+`.
     Add,
@@ -136,6 +168,7 @@ pub enum CustomFaces {
 
 /// A die core (Section 4).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Die {
     /// `NdS`.
     Standard {
@@ -275,6 +308,7 @@ pub enum SortOrder {
 
 /// A modifier, or Sort, as written (Section 6).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Modifier {
     /// `C{...}`.
     Cap(Vec<Condition>),
@@ -381,5 +415,20 @@ impl Modifier {
             Modifier::MarginBelow(_) => ModifierKind::MarginBelow,
             Modifier::Sort(_) => ModifierKind::Sort,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Expr, Notation};
+    use crate::error::ErrorKind;
+
+    /// The product of repeats is checked, never wrapped (Section 9.4).
+    #[test]
+    fn evaluations_overflow_is_an_error() {
+        let n = Notation::new(Expr::Number(1), vec![1 << 32, 1 << 32]);
+        assert_eq!(n.evaluations().map_err(|e| e.kind()), Err(ErrorKind::Limit));
+        let n = Notation::new(Expr::Number(1), vec![2, 3]);
+        assert_eq!(n.evaluations(), Ok(6));
     }
 }
