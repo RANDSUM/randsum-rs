@@ -2,6 +2,7 @@
 
 /// A pipeline stage (Section 3.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Stage {
     /// Deterministic Value Shaping: rolls no dice, keeps the pool size.
     One,
@@ -13,6 +14,7 @@ pub enum Stage {
 
 /// An operational verb (Section 3.4). A macro has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Verb {
     /// Constrain die values to bounds.
     Clamp,
@@ -34,6 +36,7 @@ pub enum Verb {
 
 /// An output channel (Section 3.5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Channel {
     /// The pool.
     Pool,
@@ -43,6 +46,7 @@ pub enum Channel {
 
 /// A derivation status (Section 3.2), or Sort's place as a presentation directive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Status {
     /// Irreducible behavior.
     Primitive,

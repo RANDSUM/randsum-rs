@@ -1,5 +1,5 @@
 //! `src/lexicon.rs` is generated from the specification's lexicon,
-//! `spec/lexicon/v0.15.0.json`: the tokens of Appendix F with the operand each
+//! `spec/lexicon/v<version>.json`: the tokens of Appendix F with the operand each
 //! takes, and the faceted record of every modifier (Appendix C). The same file
 //! generates the TypeScript roller's lexer, so the two read notation alike.
 //!
@@ -13,7 +13,9 @@ use serde_json::Value;
 use std::fmt::Write as _;
 use std::fs;
 
-const SOURCE: &str = "spec/lexicon/v0.15.0.json";
+fn source() -> String {
+    format!("spec/lexicon/v{}.json", randsum::SPEC_VERSION)
+}
 const TARGET: &str = "src/lexicon.rs";
 
 /// `Margin of Success` → `MarginOfSuccess`, `mod-keep-lowest` → `ModKeepLowest`.
@@ -56,7 +58,7 @@ fn generate(lexicon: &Value) -> String {
         "//! The vocabulary of RDN {version}: every token of Appendix F and every modifier's\n\
          //! faceted record (Appendix C).\n\
          //!\n\
-         //! Generated from `{SOURCE}` by `tests/lexicon.rs`. Do not edit: run\n\
+         //! Generated from `spec/lexicon/v{version}.json` by `tests/lexicon.rs`. Do not edit: run\n\
          //! `RDN_REGEN=1 cargo test --test lexicon`.\n\
          \n\
          use crate::classify::{{Channel, Stage, Verb}};\n"
@@ -69,6 +71,7 @@ fn generate(lexicon: &Value) -> String {
         out,
         "/// A modifier, alias, macro or directive (Section 3, Appendix C).\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n\
+         #[non_exhaustive]\n\
          pub enum ModifierKind {{"
     )
     .unwrap();
@@ -221,7 +224,7 @@ fn generate(lexicon: &Value) -> String {
 #[test]
 fn the_lexicon_is_generated_from_the_spec() {
     let lexicon: Value =
-        serde_json::from_str(&fs::read_to_string(SOURCE).expect("the lexicon")).unwrap();
+        serde_json::from_str(&fs::read_to_string(source()).expect("the lexicon")).unwrap();
     assert_eq!(lexicon["specVersion"], randsum::SPEC_VERSION);
     let generated = generate(&lexicon);
     if std::env::var_os("RDN_REGEN").is_some() {
@@ -238,7 +241,7 @@ fn the_lexicon_is_generated_from_the_spec() {
 /// The whitespace characters the lexicon names are exactly the four of Section 8.2.
 #[test]
 fn the_lexicon_names_the_whitespace_of_section_8_2() {
-    let lexicon: Value = serde_json::from_str(&fs::read_to_string(SOURCE).unwrap()).unwrap();
+    let lexicon: Value = serde_json::from_str(&fs::read_to_string(source()).unwrap()).unwrap();
     let mut ws = strs(&lexicon["whitespace"]);
     ws.sort();
     assert_eq!(ws, ["\t", "\n", "\r", " "]);

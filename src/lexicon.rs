@@ -8,6 +8,7 @@ use crate::classify::{Channel, Stage, Verb};
 
 /// A modifier, alias, macro or directive (Section 3, Appendix C).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ModifierKind {
     /// Cap.
     Cap,
