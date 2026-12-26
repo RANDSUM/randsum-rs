@@ -26,7 +26,7 @@ cargo build --release --features adapter && npx @randsum/notation-spec@0.10.0 --
 
 Test first. A change in behavior starts with the shared claim test or vector that pins it, or, for what the shared tests can't reach (limits, the canonical form, the random source, Section 3's classification), a test in `tests/` whose doc comment cites the claim ids it backs, as `[6.5.2#4]`. `tests/coverage.rs` fails on a claim that nothing backs.
 
-After a spec change: bump the package version in `scripts/sync-spec.sh` and in CI, run the script, then `RDN_REGEN=1 cargo test --test lexicon` and `cargo test`.
+After a spec change: bump the package pin (`NOTATION_SPEC` in `.github/workflows/ci.yml`, and the `npx` command above and in `README.md`) and, for a new spec version, `spec_version!` in `src/lib.rs` and the version named in the docs; run `scripts/sync-spec.sh`, then `RDN_REGEN=1 cargo test --test lexicon` and `cargo test`. `tests/versions.rs` fails on any place left behind.
 
 ## Merging
 
