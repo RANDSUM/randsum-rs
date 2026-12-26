@@ -179,6 +179,33 @@ fn draw_dice_shuffle_without_bias() {
     }
 }
 
+/// [4.4#6] [4.4#7] [13.1#1] [13.1#2] A draw costs the same however many sides the die has,
+/// so the largest draw the limits allow rolls quickly, and each pass still repeats no value.
+#[test]
+fn a_large_draw_is_quick() {
+    let start = std::time::Instant::now();
+    let roll = randsum::roll_with("10000DD1000000x10", &mut SystemRandom::seeded(3)).unwrap();
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(10),
+        "took {:?}",
+        start.elapsed()
+    );
+    assert_eq!(roll.evaluations.len(), 10);
+    for e in &roll.evaluations {
+        let pool = &e.expressions[0].pool;
+        let distinct: std::collections::HashSet<_> = pool
+            .iter()
+            .map(|v| match v {
+                randsum::Value::Int(n) => *n,
+                other @ randsum::Value::Text(_) => {
+                    panic!("a draw die shows integers, not {other:?}")
+                }
+            })
+            .collect();
+        assert_eq!((pool.len(), distinct.len()), (10_000, 10_000));
+    }
+}
+
 /// [13.4#11] [10.9.3#11] [13.4#9] [13.4#5] [13.4#6] [13.4#7] [13.4#10] A caller that supplies the source chooses every result;
 /// the default source is documented as not cryptographically secure.
 #[test]
