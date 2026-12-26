@@ -2,7 +2,7 @@
 //!
 //! ```sh
 //! cargo build --release --features adapter
-//! npx @randsum/notation-spec@0.10.0 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
+//! npx @randsum/notation-spec@0.10.2 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
 //! ```
 //!
 //! It reads one JSON request per line and answers each with one JSON line:
@@ -32,34 +32,136 @@ const FIELDS: [&str; 6] = [
     "sequenceRolls",
 ];
 
-fn queue(request: &Json) -> Vec<i64> {
-    FIELDS
+/// Every field a request may carry (spec Section 11.3.1). Any other is an error,
+/// so that a protocol change shows up here instead of being ignored.
+const KNOWN: [&str; 11] = [
+    "id",
+    "notation",
+    "seedRolls",
+    "rerollRolls",
+    "explodeRolls",
+    "compoundRolls",
+    "penetrateRolls",
+    "sequenceRolls",
+    "seedSides",
+    "random",
+    "seed",
+];
+
+/// An array of integers, or why the field is not one.
+fn integers(request: &Json, field: &str) -> Result<Option<Vec<i64>>, String> {
+    let Some(value) = request.get(field) else {
+        return Ok(None);
+    };
+    let Some(items) = value.as_array() else {
+        return Err(format!("{field} is not an array: {value}"));
+    };
+    items
         .iter()
-        .filter_map(|f| request.get(*f).and_then(Json::as_array))
-        .flatten()
-        .filter_map(|v| match v {
-            // A [value, sides] pair carries the die size for adapters that need it.
-            Json::Array(pair) => pair.first().and_then(Json::as_i64),
-            other => other.as_i64(),
+        .map(|v| {
+            v.as_i64()
+                .ok_or_else(|| format!("{field} holds {v}, which is not an integer"))
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
-fn answer(roll: &Roll, repeated: bool, out: &mut Map<String, Json>) {
-    let evaluation = |e: &randsum::Evaluation| {
-        json!({
-            "pool": pool(e.expressions.iter().flat_map(|x| x.pool.iter())),
-            "total": e.total,
-            "record": record(e),
-        })
+/// The values to replay, in the order they are drawn: the roll fields, joined.
+fn queue(request: &Json) -> Result<Vec<i64>, String> {
+    let mut values = Vec::new();
+    for field in FIELDS {
+        values.extend(integers(request, field)?.unwrap_or_default());
+    }
+    Ok(values)
+}
+
+/// How the request asks to be rolled.
+enum Source {
+    /// Replay these values, in order.
+    Replay(Vec<i64>),
+    /// Roll with the crate's random source, from this seed when there is one.
+    Random(Option<u64>),
+}
+
+/// The notation and source a request asks for, or why the request is malformed.
+fn read_request(request: &Json) -> Result<(&str, Source), String> {
+    let Some(fields) = request.as_object() else {
+        return Err("the request is not a JSON object".into());
     };
+    if let Some(field) = fields.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+        return Err(format!("the request has the unknown field {field:?}"));
+    }
+    if !request.get("id").is_some_and(Json::is_u64) {
+        return Err("the request has no integer id".into());
+    }
+    let notation = match request.get("notation") {
+        Some(Json::String(n)) => n.as_str(),
+        Some(other) => return Err(format!("the notation {other} is not a string")),
+        None => return Err("the request has no notation".into()),
+    };
+    // Die sizes, for adapters that need them: this crate replays values alone.
+    integers(request, "seedSides")?;
+    let random = match request.get("random") {
+        None => false,
+        Some(Json::Bool(b)) => *b,
+        Some(other) => return Err(format!("random is {other}, not a boolean")),
+    };
+    let seed = match request.get("seed") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .ok_or_else(|| format!("the seed {value} is not an integer from 0 to 2^64 - 1"))?,
+        ),
+    };
+    let values = queue(request)?;
+    if random {
+        if !values.is_empty() || request.get("seedSides").is_some() {
+            return Err("a random request replays no rolls".into());
+        }
+        Ok((notation, Source::Random(seed)))
+    } else {
+        if seed.is_some() {
+            return Err("a seed is only for a random request".into());
+        }
+        Ok((notation, Source::Replay(values)))
+    }
+}
+
+/// One evaluation as the runner reads it: its pool, the crate's own total
+/// (`null` exactly when the crate has none) and its record.
+fn evaluation(e: &randsum::Evaluation) -> Result<Json, String> {
+    Ok(json!({
+        "pool": pool(e.expressions.iter().flat_map(|x| x.pool.iter())),
+        "total": e.total,
+        "record": record(e)?,
+    }))
+}
+
+/// The answer for a roll: `results` for a repeated notation, otherwise the one
+/// evaluation's fields. A roll whose shape does not match is an error.
+fn answer(roll: &Roll, repeated: bool, out: &mut Map<String, Json>) -> Result<(), String> {
     if repeated {
-        out.insert(
-            "results".into(),
-            roll.evaluations.iter().map(evaluation).collect(),
-        );
-    } else if let Some(Json::Object(one)) = roll.evaluations.first().map(evaluation) {
-        out.extend(one);
+        let results = roll
+            .evaluations
+            .iter()
+            .map(evaluation)
+            .collect::<Result<Vec<_>, _>>()?;
+        out.insert("results".into(), Json::Array(results));
+        return Ok(());
+    }
+    match roll.evaluations.as_slice() {
+        [only] => {
+            let Json::Object(one) = evaluation(only)? else {
+                unreachable!("json! of an object literal is an object")
+            };
+            out.extend(one);
+            Ok(())
+        }
+        many => Err(format!(
+            "a notation with no repeat gave {} evaluations",
+            many.len()
+        )),
     }
 }
 
@@ -69,9 +171,12 @@ fn respond(request: &Json) -> Json {
         "id".into(),
         request.get("id").cloned().unwrap_or(Json::Null),
     );
-    let Some(notation) = request.get("notation").and_then(Json::as_str) else {
-        out.insert("error".into(), json!("the request has no notation"));
-        return Json::Object(out);
+    let (notation, source) = match read_request(request) {
+        Ok(r) => r,
+        Err(why) => {
+            out.insert("error".into(), json!(format!("adapter: {why}")));
+            return Json::Object(out);
+        }
     };
     let parsed = match randsum::parse(notation) {
         Ok(p) => p,
@@ -83,33 +188,25 @@ fn respond(request: &Json) -> Json {
     };
     let repeated = !parsed.repeats().is_empty();
     let limits = randsum::Limits::default();
-    let random = request.get("random").and_then(Json::as_bool) == Some(true);
-    let seed = match request.get("seed") {
-        None | Some(Json::Null) => None,
-        Some(value) => {
-            let Some(seed) = value.as_u64() else {
-                out.insert(
-                    "error".into(),
-                    json!(format!(
-                        "the seed {value} is not an integer from 0 to 2^64 - 1"
-                    )),
-                );
-                return Json::Object(out);
-            };
-            Some(seed)
+    let (result, draws, random) = match source {
+        Source::Random(seed) => {
+            let mut source = seed.map_or_else(SystemRandom::new, SystemRandom::seeded);
+            (parsed.roll_with(&mut source, limits), None, true)
         }
-    };
-    let (result, draws) = if random {
-        let mut source = seed.map_or_else(SystemRandom::new, SystemRandom::seeded);
-        (parsed.roll_with(&mut source, limits), None)
-    } else {
-        let mut replay = Replay::new(queue(request));
-        let result = parsed.roll_with(&mut replay, limits);
-        (result, Some(replay.calls()))
+        Source::Replay(values) => {
+            let mut replay = Replay::new(values);
+            let result = parsed.roll_with(&mut replay, limits);
+            (result, Some(replay.calls()), false)
+        }
     };
     match result {
         Ok(roll) => {
-            answer(&roll, repeated, &mut out);
+            if let Err(why) = answer(&roll, repeated, &mut out) {
+                let mut failed = Map::new();
+                failed.insert("id".into(), out["id"].clone());
+                failed.insert("error".into(), json!(format!("adapter: {why}")));
+                return Json::Object(failed);
+            }
             if random {
                 out.insert("seeded".into(), json!(false));
             }
@@ -204,5 +301,49 @@ mod tests {
         }
         let out = respond(&json!({ "id": 1, "notation": "1d6", "random": true, "seed": 7 }));
         assert!(out.get("total").is_some(), "{out}");
+    }
+
+    /// A request the adapter does not understand is an error, never read loosely:
+    /// unknown fields, rolls that are not integers, a seed on a replay, rolls on a random request.
+    #[test]
+    fn a_malformed_request_is_an_error() {
+        for request in [
+            json!({ "id": 1, "notation": "1d6", "seedRolls": [3], "sides": [6] }),
+            json!({ "id": 1, "notation": "1d6", "seedRolls": [3.5] }),
+            json!({ "id": 1, "notation": "1d6", "seedRolls": [[3, 6]] }),
+            json!({ "id": 1, "notation": "1d6", "seedRolls": 3 }),
+            json!({ "id": 1, "notation": "1d6", "seedRolls": [3], "seed": 1 }),
+            json!({ "id": 1, "notation": "1d6", "random": true, "seedRolls": [3] }),
+            json!({ "id": 1, "notation": "1d6", "random": "yes" }),
+            json!({ "id": 1, "notation": 6 }),
+            json!({ "notation": "1d6", "seedRolls": [3] }),
+            json!([1, "1d6"]),
+        ] {
+            let out = respond(&request);
+            assert!(
+                out["error"]
+                    .as_str()
+                    .is_some_and(|e| e.starts_with("adapter: ")),
+                "{request}: {out}"
+            );
+            assert!(
+                out.get("total").is_none() && out.get("pool").is_none(),
+                "{request}: {out}"
+            );
+        }
+    }
+
+    /// [4.2#10] [4.2#11] The total is the crate's own: `null` for string faces, the sum for numeric custom faces.
+    #[test]
+    fn the_total_is_reported_as_the_crate_gives_it() {
+        let text = respond(&json!({ "id": 1, "notation": "2d{fire,ice}", "seedRolls": [1, 2] }));
+        assert_eq!(text["pool"], json!(["fire", "ice"]), "{text}");
+        assert!(
+            text.get("total").is_some_and(serde_json::Value::is_null),
+            "{text}"
+        );
+        let numbers = respond(&json!({ "id": 1, "notation": "2d{2,4,8}", "seedRolls": [1, 3] }));
+        assert_eq!(numbers["pool"], json!([2, 8]), "{numbers}");
+        assert_eq!(numbers["total"], json!(10), "{numbers}");
     }
 }

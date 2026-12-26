@@ -41,7 +41,7 @@ fn evaluations(roll: &Roll) -> Vec<(Json, Json, Json)> {
             (
                 record::pool(e.expressions.iter().flat_map(|x| x.pool.iter())),
                 e.total.map_or(Json::Null, Json::from),
-                record::record(e),
+                record::record(e).unwrap_or_else(|why| panic!("{why}")),
             )
         })
         .collect()

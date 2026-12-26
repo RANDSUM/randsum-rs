@@ -16,7 +16,7 @@ env:
   # The @randsum/notation-spec package spec/ is synced from and conformance runs against.
   # scripts/sync-spec.sh reads it here, and tests/versions.rs checks spec/SOURCE, README.md
   # and AGENTS.md against it.
-  NOTATION_SPEC: 0.10.0
+  NOTATION_SPEC: 0.10.2
   CARGO_TERM_COLOR: always
 
 jobs:
