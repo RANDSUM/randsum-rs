@@ -63,7 +63,7 @@ pub(crate) fn parse(notation: &str, limits: Limits) -> Result<Notation, Error> {
         number_annotations: Vec::new(),
     };
     let mut parsed = parser.notation()?;
-    parser.place_number_annotations(&mut parsed.expression)?;
+    parser.place_number_annotations(parsed.expression_mut())?;
     check_notation(&parsed, limits)?;
     Ok(parsed)
 }
@@ -435,10 +435,7 @@ impl Parser {
         if self.pos != self.chars.len() {
             return Err(self.unexpected());
         }
-        Ok(Notation {
-            expression,
-            repeats,
-        })
+        Ok(Notation::new(expression, repeats))
     }
 
     /// `expression`: a sum, and any `**N` with what follows it (6.7.6, P11).
@@ -1977,15 +1974,14 @@ fn check_notation(n: &Notation, limits: Limits) -> Result<(), Error> {
             }
         )
     });
-    if strings && (!matches!(n.expression, Expr::Dice(_)) || !n.repeats.is_empty()) {
+    if strings && (!matches!(n.expression(), Expr::Dice(_)) || !n.repeats().is_empty()) {
         return Err(Error::invalid(
             "a die with string faces has no total, so nothing else may join it (Section 8.7)",
         ));
     }
     let evaluations = n
-        .repeats
-        .iter()
-        .try_fold(1u64, |a, &r| a.checked_mul(r))
+        .evaluations()
+        .ok()
         .filter(|&e| e <= MAX_EVALUATIONS)
         .ok_or_else(|| Error::limit(format!("more than {MAX_EVALUATIONS} evaluations")))?;
     let per_evaluation = dice

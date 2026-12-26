@@ -1,4 +1,4 @@
-//! The RDN 0.15.0 conformance vectors (spec Section 11.3), replayed in-process.
+//! The RDN conformance vectors (spec Section 11.3), replayed in-process.
 //! CI also runs them through the `rdn-conformance` runner and `rdn-adapter`.
 
 mod support;
@@ -20,7 +20,7 @@ const FURTHER: [&str; 5] = [
 ];
 
 fn file() -> Json {
-    serde_json::from_str(include_str!("../spec/vectors/v0.15.0.json"))
+    serde_json::from_str(&support::read_spec("spec/vectors/v{v}.json"))
         .expect("the vectors file is JSON")
 }
 
@@ -87,7 +87,7 @@ fn judge(vector: &Json) -> Option<String> {
 #[test]
 fn the_vectors_file_holds_numbered_vectors() {
     let file = file();
-    assert_eq!(file["specVersion"], "0.15.0");
+    assert_eq!(file["specVersion"], randsum::SPEC_VERSION);
     for v in file["vectors"].as_array().unwrap() {
         assert!(
             v["id"].is_u64() && v["notation"].is_string() && v["category"].is_string(),
@@ -134,7 +134,10 @@ fn every_level_is_reached() {
             assert_eq!(judge(v), None, "level {level} vector {id}");
         }
     }
-    assert!(randsum::CONFORMANCE.starts_with("RDN 0.15.0 Level 4 (Full) conformant"));
+    assert!(randsum::CONFORMANCE.starts_with(&format!(
+        "RDN {} Level 4 (Full) conformant",
+        randsum::SPEC_VERSION
+    )));
 }
 
 /// [10.6#12] [10.6#13] [10.6#14] [10.6#15] [10.6#16] Partial conformance is for an
@@ -169,7 +172,10 @@ fn the_records_profile_holds_at_level_4() {
     }
     assert_eq!(
         randsum::CONFORMANCE,
-        "RDN 0.15.0 Level 4 (Full) conformant, with Records, Descriptions and Seeded"
+        format!(
+            "RDN {} Level 4 (Full) conformant, with Records, Descriptions and Seeded",
+            randsum::SPEC_VERSION
+        )
     );
 }
 
@@ -254,7 +260,10 @@ fn the_vectors_file_is_the_served_one() {
     let file = file();
     assert_eq!(
         file["$id"],
-        "https://notation.randsum.dev/conformance/v0.15.0.json"
+        format!(
+            "https://notation.randsum.dev/conformance/v{}.json",
+            randsum::SPEC_VERSION
+        )
     );
     assert_eq!(
         file["$schema"],

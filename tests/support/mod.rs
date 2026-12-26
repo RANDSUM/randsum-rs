@@ -1,7 +1,7 @@
 //! Helpers for the tests that back the spec's claims.
 //!
 //! A test cites each claim it checks as `[6.5.2#4]` in its doc comment.
-//! `spec/claims/v0.15.0.json` lists every claim of RDN 0.15.0, and
+//! `spec/claims/v<version>.json` lists every claim of the spec, and
 //! `tests/coverage.rs` fails on any claim that no test cites.
 #![allow(dead_code)]
 
@@ -149,9 +149,23 @@ pub fn kinds(notation: &str) -> Vec<randsum::ModifierKind> {
         .collect()
 }
 
+/// A path in `spec/`, with `{v}` standing for [`randsum::SPEC_VERSION`]:
+/// `spec/claims/v{v}.json` is the claim registry of the version this crate implements.
+pub fn spec_path(template: &str) -> String {
+    template.replace("{v}", randsum::SPEC_VERSION)
+}
+
+/// The text of a file in `spec/`, named as in [`spec_path`].
+pub fn read_spec(template: &str) -> String {
+    let path = spec_path(template);
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{path}: {e} (run scripts/sync-spec.sh)"))
+}
+
 /// The spec text.
 pub fn spec() -> &'static str {
-    include_str!("../../spec/v0.15.0.md")
+    static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| read_spec("spec/v{v}.md"))
 }
 
 /// As in the adapter: JSON can escape an unpaired surrogate (`"\ud800"`), which no Rust string holds.

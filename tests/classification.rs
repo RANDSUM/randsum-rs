@@ -38,6 +38,7 @@ fn status_name(s: Status) -> String {
         Status::Alias(of) => format!("Alias ({})", of.name()),
         Status::Macro => "Macro".into(),
         Status::Directive => "Presentation Directive".into(),
+        other => panic!("no table names the status {other:?}"),
     }
 }
 
@@ -46,6 +47,7 @@ fn stage_number(s: Stage) -> &'static str {
         Stage::One => "1",
         Stage::Two => "2",
         Stage::Three => "3",
+        other => panic!("no table names the stage {other:?}"),
     }
 }
 
@@ -198,6 +200,7 @@ fn channel_name(channel: Channel) -> &'static str {
     match channel {
         Channel::Pool => "Pool",
         Channel::Total => "Total",
+        other => panic!("no table names the channel {other:?}"),
     }
 }
 

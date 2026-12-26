@@ -211,8 +211,8 @@ impl fmt::Display for Expr {
 
 impl fmt::Display for Notation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.expression)?;
-        for n in &self.repeats {
+        write!(f, "{}", self.expression())?;
+        for n in self.repeats() {
             write!(f, "x{n}")?;
         }
         Ok(())

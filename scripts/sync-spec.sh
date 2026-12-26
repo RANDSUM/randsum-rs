@@ -2,13 +2,20 @@
 # Copies the RDN spec, its conformance vectors, claim suite and lexicon from
 # the published @randsum/notation-spec package into spec/.
 #
-#   scripts/sync-spec.sh            # the version pinned below
+#   scripts/sync-spec.sh            # the package CI pins (NOTATION_SPEC in .github/workflows/ci.yml)
 #   scripts/sync-spec.sh 0.6.0      # another package version
+#
+# The spec version is the crate's (spec_version! in src/lib.rs).
 set -euo pipefail
 
-package="${1:-0.10.0}"
-version="0.15.0"
 root="$(cd "$(dirname "$0")/.." && pwd)"
+pin="$(sed -n 's/^  NOTATION_SPEC: *"\{0,1\}\([0-9][^"]*\)"\{0,1\}$/\1/p' "$root/.github/workflows/ci.yml")"
+version="$(sed -n '/^macro_rules! spec_version/,/^}/s/^ *"\([0-9][^"]*\)"$/\1/p' "$root/src/lib.rs")"
+package="${1:-$pin}"
+if [[ -z "$package" || -z "$version" ]]; then
+  echo "could not read the package pin from ci.yml or the spec version from src/lib.rs" >&2
+  exit 1
+fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

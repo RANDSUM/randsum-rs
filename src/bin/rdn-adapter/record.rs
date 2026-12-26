@@ -61,6 +61,8 @@ fn node(n: &Node) -> Json {
             "members": members.iter().map(node).collect::<Vec<_>>(),
             "steps": steps(s),
         }),
+        // A kind added to the crate after this adapter: the runner reports the mismatch.
+        _ => json!({ "kind": "unknown" }),
     };
     out["value"] = json!(n.value);
     out

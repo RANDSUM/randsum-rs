@@ -26,19 +26,19 @@ assert_eq!(notation.to_string(), "2d20K");
 
 ## Limits
 
-Section 9 of the specification asks implementations to document these. Each can be changed through `Limits`; none can be removed.
+Section 9 of the specification asks implementations to document these. None can be removed. The first six can be changed through `Limits` (`Limits::default().explosions(…)`, `.rerolls(…)`, `.geometric(…)`, `.die_rolls(…)`, `.quantity(…)` and `.sides(…)`); the last three are fixed.
 
-| Limit | Default |
-| --- | --- |
-| New dice per die for Explode; added rolls per die for Compound, Penetrate and Wild Die; rolls past the sequence for Explode Sequence | 1000 |
-| Reroll attempts per die, for Reroll and Unique | 99 |
-| Iterations of a geometric die | 1000 |
-| Die rolls one notation may cause, across every die expression and repeat | 1,000,000 (at most 10,000,000) |
-| Quantity of one die expression | 10,000 |
-| Sides of one die | 1,000,000 |
-| Evaluations of a repeated notation | 100,000 |
-| Length of a notation | 1000 characters |
-| Nesting of parentheses and pool groups | 64 |
+| Limit | Default | Set with |
+| --- | --- | --- |
+| New dice per die for Explode; added rolls per die for Compound, Penetrate and Wild Die; rolls past the sequence for Explode Sequence | 1000 | `Limits::explosions` |
+| Reroll attempts per die, for Reroll and Unique | 99 | `Limits::rerolls` |
+| Iterations of a geometric die | 1000 | `Limits::geometric` |
+| Die rolls one notation may cause, across every die expression and repeat | 1,000,000 (at most 10,000,000) | `Limits::die_rolls` |
+| Quantity of one die expression | 10,000 | `Limits::quantity` |
+| Sides of one die | 1,000,000 | `Limits::sides` |
+| Evaluations of a repeated notation | 100,000 | fixed |
+| Length of a notation | 1000 characters | fixed |
+| Nesting of parentheses and pool groups | 64 | fixed |
 
 Every value is a 64-bit integer; an operand, pool value or total past that range is an error.
 
@@ -57,17 +57,18 @@ Every value is a 64-bit integer; an operand, pool value or total past that range
 ```sh
 cargo test                       # vectors, shared claim tests, coverage and this crate's own tests
 cargo build --release --features adapter
-npx @randsum/notation-spec@0.8.2 --level 4 --require-claims --descriptions -- target/release/rdn-adapter
+npx @randsum/notation-spec@0.10.0 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
 ```
 
 - `tests/vectors.rs` replays every conformance vector.
 - `tests/claims.rs` runs the specification's shared claim tests, the same ones every RDN implementation runs.
 - `tests/coverage.rs` fails unless every claim of the specification that bears on an implementation is backed by a shared claim test or a test here.
 - `tests/lexicon.rs` fails when `src/lexicon.rs` no longer matches the lexicon.
+- `tests/versions.rs` fails when `spec/SOURCE`, the docs or the spec version disagree with the package CI pins (`NOTATION_SPEC` in `.github/workflows/ci.yml`).
 - `tests/api.rs` and `tests/classification.rs` cover what the shared tests can't reach from outside: limits, the canonical form, UTF-8 input, the random source and the classification of Section 3.
 - `rdn-adapter` (feature `adapter`) answers the specification's `rdn-conformance` runner, which CI also runs.
 
-`spec/` holds a copy of the specification, its vectors, claim suite and lexicon; `scripts/sync-spec.sh` updates it from the published `@randsum/notation-spec` package, whose source is [RANDSUM/notation-spec](https://github.com/RANDSUM/notation-spec).
+`spec/` holds a copy of the specification, its vectors, claim suite and lexicon; `scripts/sync-spec.sh` updates it from the published `@randsum/notation-spec` package that CI pins, and CI fails if the copy differs from it. The package's source is [RANDSUM/notation-spec](https://github.com/RANDSUM/notation-spec).
 
 ## Licence
 

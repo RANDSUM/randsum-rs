@@ -8,7 +8,7 @@ use crate::model::{
     PoolGroup, SortOrder,
 };
 use crate::parse::{STANDARD_SIZES, count_conditions};
-use crate::random::{DieSource, Faces};
+use crate::random::{DieSource, DrawPass, Faces};
 
 /// One die value: an integer, or a string face of a Custom Faces die.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +62,7 @@ pub struct Node {
 
 /// The kinds of expression node (Table 10.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NodeKind {
     /// A die expression: the index of its entry in [`Evaluation::expressions`].
     Dice(usize),
@@ -223,9 +224,9 @@ pub(crate) fn evaluate(
         draws: 0,
     };
     let mut evaluations = Vec::new();
-    for _ in 0..notation.evaluations() {
+    for _ in 0..notation.evaluations()? {
         let mut expressions = Vec::new();
-        let expression = roller.value(&notation.expression, &mut expressions)?;
+        let expression = roller.value(notation.expression(), &mut expressions)?;
         evaluations.push(Evaluation {
             expressions,
             total: expression.value,
@@ -464,15 +465,10 @@ impl Roller<'_> {
                 }
             }
             Die::Draw { sides, .. } => {
-                let sides = to_i64(*sides)?;
-                let mut left: Vec<i64> = Vec::new();
+                let mut pass = DrawPass::new(*sides);
                 for _ in 0..quantity {
-                    if left.is_empty() {
-                        left = (1..=sides).collect();
-                    }
-                    let i = usize::try_from(self.pick(Faces::Remaining(&left))?)
-                        .map_err(|_| overflow())?;
-                    pool.push(left.remove(i));
+                    let i = self.pick(Faces::Remaining(&pass))?;
+                    pool.push(i64::try_from(pass.take(i)).map_err(|_| overflow())?);
                 }
             }
             _ => {

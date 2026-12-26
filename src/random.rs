@@ -1,9 +1,12 @@
 //! Where die values come from: a random source, or a replay of fixed values.
 
+use std::collections::HashMap;
+
 use crate::error::Error;
 
 /// The faces a die can show when one value is drawn.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub enum Faces<'a> {
     /// The integers `low` to `high`: standard, percentile, Fate, zero-bias and geometric dice,
     /// and the die of an explode sequence.
@@ -16,7 +19,7 @@ pub enum Faces<'a> {
     /// The listed faces of a Custom Faces die, numeric or not.
     Listed(usize),
     /// What is left of a draw die's pass through its faces (Section 4.4).
-    Remaining(&'a [i64]),
+    Remaining(&'a DrawPass),
 }
 
 impl Faces<'_> {
@@ -25,13 +28,89 @@ impl Faces<'_> {
         match *self {
             Faces::Range { low, high } => high.abs_diff(low) + 1,
             Faces::Listed(n) => n as u64,
-            Faces::Remaining(left) => left.len() as u64,
+            Faces::Remaining(pass) => pass.len(),
         }
     }
 
     /// Whether there are no faces.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+/// One pass of a draw die through its faces `1..=sides` (Section 4.4): the faces not yet drawn.
+///
+/// It is a sparse Fisher–Yates shuffle: the remaining faces sit at positions `0..len()`,
+/// and only positions that a draw has swapped are stored, so a draw costs the same
+/// however many sides the die has. A [`DieSource`] picks a position; [`DrawPass::face`]
+/// and [`DrawPass::position`] map between positions and faces.
+#[derive(Clone, Debug)]
+pub struct DrawPass {
+    sides: u64,
+    left: u64,
+    /// The face at each swapped position.
+    face_at: HashMap<u64, u64>,
+    /// The position of each swapped face.
+    position_of: HashMap<u64, u64>,
+}
+
+impl DrawPass {
+    /// A full pass through faces `1..=sides`.
+    pub(crate) fn new(sides: u64) -> Self {
+        DrawPass {
+            sides,
+            left: sides,
+            face_at: HashMap::new(),
+            position_of: HashMap::new(),
+        }
+    }
+
+    /// How many faces are left.
+    pub fn len(&self) -> u64 {
+        self.left
+    }
+
+    /// Whether every face has been drawn.
+    pub fn is_empty(&self) -> bool {
+        self.left == 0
+    }
+
+    fn at(&self, position: u64) -> u64 {
+        self.face_at.get(&position).copied().unwrap_or(position + 1)
+    }
+
+    /// The face at `position`, one of `0..len()`.
+    pub fn face(&self, position: u64) -> Option<i64> {
+        (position < self.left)
+            .then(|| i64::try_from(self.at(position)).ok())
+            .flatten()
+    }
+
+    /// Where `face` is, when it is left to draw.
+    pub fn position(&self, face: i64) -> Option<u64> {
+        let face = u64::try_from(face)
+            .ok()
+            .filter(|f| (1..=self.sides).contains(f))?;
+        let at = self.position_of.get(&face).copied().unwrap_or(face - 1);
+        (at < self.left).then_some(at)
+    }
+
+    /// Draws the face at `position`, which the caller has checked is below `len()`,
+    /// and starts a new pass once every face is drawn.
+    pub(crate) fn take(&mut self, position: u64) -> u64 {
+        let last = self.left - 1;
+        let face = self.at(position);
+        let moved = self.at(last);
+        // Swap the drawn face past the end of what is left.
+        self.face_at.insert(position, moved);
+        self.position_of.insert(moved, position);
+        self.face_at.insert(last, face);
+        self.position_of.insert(face, last);
+        self.left = last;
+        if self.left == 0 {
+            *self = DrawPass::new(self.sides);
+        }
+        face
     }
 }
 
@@ -158,7 +237,7 @@ impl DieSource for Replay {
                 (low..=high).contains(&value).then(|| value.abs_diff(low))
             }
             Faces::Listed(n) => u64::try_from(value - 1).ok().filter(|&i| i < n as u64),
-            Faces::Remaining(left) => left.iter().position(|&v| v == value).map(|i| i as u64),
+            Faces::Remaining(pass) => pass.position(value),
         };
         index.ok_or_else(|| {
             Error::source(format!(
