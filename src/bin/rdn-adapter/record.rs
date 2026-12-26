@@ -1,5 +1,9 @@
 //! The roll record of the Records profile as JSON (spec Section 10.9.1). The
 //! adapter answers with it, and the crate's tests compare it with the spec's.
+//!
+//! Every field is mapped from the crate's own result, one by one: nothing is
+//! filled in, defaulted or reshaped. A node this mapping does not know is an
+//! error, never a placeholder.
 
 use randsum::{Evaluation, Node, NodeKind, Step, Value};
 use serde_json::{Map, Value as Json, json};
@@ -35,12 +39,12 @@ fn steps(steps: &[Step]) -> Json {
         .collect()
 }
 
-fn node(n: &Node) -> Json {
+fn node(n: &Node) -> Result<Json, String> {
     let mut out = match &n.kind {
         NodeKind::Dice(i) => json!({ "kind": "dice", "pool": i }),
         NodeKind::Number => json!({ "kind": "number" }),
-        NodeKind::Negate(o) => json!({ "kind": "negate", "operand": node(o) }),
-        NodeKind::Parenthesis(o) => json!({ "kind": "parenthesis", "operand": node(o) }),
+        NodeKind::Negate(o) => json!({ "kind": "negate", "operand": node(o)? }),
+        NodeKind::Parenthesis(o) => json!({ "kind": "parenthesis", "operand": node(o)? }),
         NodeKind::Operation {
             operator,
             left,
@@ -48,32 +52,32 @@ fn node(n: &Node) -> Json {
         } => json!({
             "kind": "operation",
             "operator": operator.symbol(),
-            "left": node(left),
-            "right": node(right),
+            "left": node(left)?,
+            "right": node(right)?,
         }),
         NodeKind::MultiplyTotal { factor, operand } => json!({
             "kind": "multiplyTotal",
             "factor": factor,
-            "operand": node(operand),
+            "operand": node(operand)?,
         }),
         NodeKind::Group { members, steps: s } => json!({
             "kind": "group",
-            "members": members.iter().map(node).collect::<Vec<_>>(),
+            "members": members.iter().map(node).collect::<Result<Vec<_>, _>>()?,
             "steps": steps(s),
         }),
-        // A kind added to the crate after this adapter: the runner reports the mismatch.
-        _ => json!({ "kind": "unknown" }),
+        // A kind added to the crate after this adapter: an error, not a guess.
+        other => return Err(format!("the adapter cannot map the record node {other:?}")),
     };
     out["value"] = json!(n.value);
-    out
+    Ok(out)
 }
 
-/// One evaluation's roll record.
-pub fn record(e: &Evaluation) -> Json {
-    json!({
-        "expression": node(&e.expression),
+/// One evaluation's roll record, or why the adapter cannot map it.
+pub fn record(e: &Evaluation) -> Result<Json, String> {
+    Ok(json!({
+        "expression": node(&e.expression)?,
         "pools": e.expressions.iter().map(|x| json!({ "steps": steps(&x.steps) })).collect::<Vec<_>>(),
-    })
+    }))
 }
 
 /// Whether `got` holds `expected`: the members `expected` names are equal, lists

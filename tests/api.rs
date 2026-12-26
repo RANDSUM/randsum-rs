@@ -260,6 +260,45 @@ fn untrusted_text_is_returned_as_data() {
     rejected("1d6[a\u{0007}b]");
 }
 
+/// [13.5#3] The library logs, stores and forwards nothing: it writes to no stream, and its
+/// errors never repeat annotation or face text, so a caller's diagnostics carry none of it.
+#[test]
+fn untrusted_text_stays_out_of_diagnostics() {
+    // The library is src/*.rs; src/bin/ is the adapter, which writes its answers.
+    for entry in std::fs::read_dir("src").unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let (text, file) = (std::fs::read_to_string(&path).unwrap(), path.display());
+        for writer in [
+            "print!(",
+            "println!(",
+            "eprint!(",
+            "eprintln!(",
+            "dbg!(",
+            "std::io::",
+            "std::fs::",
+            "std::net::",
+        ] {
+            assert!(!text.contains(writer), "{file} uses {writer}");
+        }
+    }
+    for notation in [
+        "1d6[hunter2]q",
+        "1d6[hunter2]+",
+        "1d6[hunter2",
+        "2d{hunter2,b}L",
+        "2d{hunter2,b}+1",
+        "d{hunter2,}",
+        "1d6[hunter2\u{0007}]",
+    ] {
+        let e = rejected(notation);
+        assert!(!e.to_string().contains("hunter2"), "{notation}: {e}");
+        assert!(!e.message().contains("hunter2"), "{notation}: {e}");
+    }
+}
+
 /// [4.2#12] What a modifier does to string faces is implementation-defined: this crate takes none.
 #[test]
 fn string_faces_take_no_modifier() {
