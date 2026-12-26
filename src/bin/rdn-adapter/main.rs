@@ -2,7 +2,7 @@
 //!
 //! ```sh
 //! cargo build --release --features adapter
-//! npx @randsum/notation-spec --level 4 -- target/release/rdn-adapter
+//! npx @randsum/notation-spec@0.10.0 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
 //! ```
 //!
 //! It reads one JSON request per line and answers each with one JSON line:
@@ -81,10 +81,24 @@ fn respond(request: &Json) -> Json {
             return Json::Object(out);
         }
     };
-    let repeated = !parsed.repeats.is_empty();
+    let repeated = !parsed.repeats().is_empty();
     let limits = randsum::Limits::default();
     let random = request.get("random").and_then(Json::as_bool) == Some(true);
-    let seed = request.get("seed").and_then(Json::as_u64);
+    let seed = match request.get("seed") {
+        None | Some(Json::Null) => None,
+        Some(value) => {
+            let Some(seed) = value.as_u64() else {
+                out.insert(
+                    "error".into(),
+                    json!(format!(
+                        "the seed {value} is not an integer from 0 to 2^64 - 1"
+                    )),
+                );
+                return Json::Object(out);
+            };
+            Some(seed)
+        }
+    };
     let (result, draws) = if random {
         let mut source = seed.map_or_else(SystemRandom::new, SystemRandom::seeded);
         (parsed.roll_with(&mut source, limits), None)
@@ -173,4 +187,22 @@ fn main() -> io::Result<()> {
         stdout.flush()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::respond;
+    use serde_json::json;
+
+    /// [10.9.3#4] [10.9.3#7] A seed the adapter cannot read is an error, never an unseeded roll.
+    #[test]
+    fn a_bad_seed_is_an_error() {
+        for seed in [json!(-1), json!(1.5), json!("7"), json!(true)] {
+            let out = respond(&json!({ "id": 1, "notation": "1d6", "random": true, "seed": seed }));
+            assert!(out.get("error").is_some(), "{seed}: {out}");
+            assert!(out.get("total").is_none(), "{seed}: {out}");
+        }
+        let out = respond(&json!({ "id": 1, "notation": "1d6", "random": true, "seed": 7 }));
+        assert!(out.get("total").is_some(), "{out}");
+    }
 }
