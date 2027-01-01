@@ -58,7 +58,7 @@ fn the_docs_name_the_pinned_package() {
     for path in ["README.md", "AGENTS.md"] {
         assert!(
             read(path).contains(&format!(
-                "npx @randsum/notation-spec@{pin} --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter"
+                "npx @randsum/notation-spec@{pin} --level 4 --require-claims --descriptions --seeded --spellings foundry,roll20,d20,rpg-dice-roller -- target/release/rdn-adapter"
             )),
             "{path} gives the conformance command CI runs"
         );

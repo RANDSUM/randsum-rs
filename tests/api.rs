@@ -8,7 +8,7 @@ use randsum::random::{DieSource, Faces, Replay, SystemRandom};
 use randsum::{ErrorKind, Limits};
 use support::{accepted, rejected, rolled};
 
-/// [9.1#4] [9.1#5] [9#1] A limit can be changed but not removed; the defaults are the spec's values.
+/// [10.1#4] [10.1#5] [9#1] A limit can be changed but not removed; the defaults are the spec's values.
 #[test]
 fn limits_can_change_but_not_be_removed() {
     let notation = accepted("1d6!");
@@ -37,7 +37,7 @@ fn limits_can_change_but_not_be_removed() {
     );
 }
 
-/// [9.4#2] [9.4#4] [9.4#5] [9.4#6] The documented bound: 1,000,000 die rolls and a quantity of 10,000.
+/// [10.3#2] [10.3#4] [10.3#5] [10.3#6] The documented bound: 1,000,000 die rolls and a quantity of 10,000.
 #[test]
 fn the_bound_on_die_rolls() {
     rejected("10000d6x1001");
@@ -51,7 +51,7 @@ fn the_bound_on_die_rolls() {
     assert_eq!(err.kind(), ErrorKind::Limit);
 }
 
-/// [10.8#1] [10.8#2] [8.9#3] The canonical form re-parses to the same roll and renders the RDN form.
+/// [11.6#1] [11.6#2] [9#3] The canonical form re-parses to the same roll and renders the RDN form.
 #[test]
 fn canonical_form() {
     for (input, canonical) in [
@@ -69,7 +69,11 @@ fn canonical_form() {
         ("4d6Lx2x3", "4d6Lx2x3"),
         ("-1d6+2-1d4", "-1d6+2-1d4"),
         ("( 1d8 + 4 ) * 2", "(1d8+4)*2"),
-        ("2d6+3**2+1", "2d6+3**2+1"),
+        ("2d6+3*2+1", "2d6+3*2+1"),
+        ("FLOOR( (1d20-10) / 2 )", "floor((1d20-10)/2)"),
+        ("abs(1d6-4)", "abs(1d6-4)"),
+        ("6d10#{>=7,10*2}", "6d10#{>=7,10*2}"),
+        ("4d6#{6*1}", "4d6#{6}"),
         ("{4d6, 3d8}kh", "{4d6,3d8}K"),
         ("3d6sf<3", "3d6sf{<3}"),
         ("4d6df", "4d6df{1}"),
@@ -88,7 +92,7 @@ fn canonical_form() {
     }
 }
 
-/// [8#3] [8#4] [8#5] [12#3] Octets are UTF-8, and ill-formed UTF-8 is rejected, never repaired.
+/// [4.1#1] [4.1#2] [4.1#3] [12#3] Octets are UTF-8, and ill-formed UTF-8 is rejected, never repaired.
 #[test]
 fn octets_are_utf8() {
     assert!(randsum::parse_bytes(b"2d6[fire]").is_ok());
@@ -110,7 +114,7 @@ fn a_byte_order_mark_on_octets() {
     rejected("\u{feff}2d6");
 }
 
-/// [9.5#5] [9.5#1] [9.5#4] Errors are a `Result`: a rejected notation or a failed roll returns no result.
+/// [10.4#5] [10.4#1] [10.4#4] Errors are a `Result`: a rejected notation or a failed roll returns no result.
 #[test]
 fn errors_are_results() {
     assert_eq!(rejected("4d").kind(), ErrorKind::Syntax);
@@ -119,7 +123,7 @@ fn errors_are_results() {
     assert_eq!(err.kind(), ErrorKind::Source);
 }
 
-/// [13.4#1] [13.4#2] [13.4#3] [13.4#4] [4.1#6] [4.2#6] [4.1#3] [4.2#3] [4.2#7] Faces are drawn uniformly, with no remainder bias.
+/// [13.4#1] [13.4#2] [13.4#3] [13.4#4] [4.1#6] [6.2#5] [4.1#3] [4.2#3] [6.2#6] Faces are drawn uniformly, with no remainder bias.
 #[test]
 fn the_random_source_is_uniform() {
     let mut rng = SystemRandom::seeded(7);
@@ -206,7 +210,7 @@ fn a_large_draw_is_quick() {
     }
 }
 
-/// [13.4#11] [10.9.3#11] [13.4#9] [13.4#5] [13.4#6] [13.4#7] [13.4#10] A caller that supplies the source chooses every result;
+/// [C3.3#11] [13.4#9] [13.4#5] [13.4#6] [13.4#7] [13.4#10] A caller that supplies the source chooses every result;
 /// the default source is documented as not cryptographically secure.
 #[test]
 fn the_caller_chooses_the_source() {
@@ -232,7 +236,7 @@ fn resource_exhaustion() {
     rejected(&format!("1d6{}", "+1".repeat(600)));
 }
 
-/// [13.2#2] [13.2#3] [9.4#8] [9.4#9] Integers that would overflow are an error, never a wrapped value.
+/// [13.2#2] [13.2#3] [10.3#8] [10.3#9] Integers that would overflow are an error, never a wrapped value.
 #[test]
 fn overflow_is_an_error() {
     rejected("1d6+99999999999999999999");
@@ -240,11 +244,16 @@ fn overflow_is_an_error() {
         support::roll_error("1d6*9223372036854775807", &[6]).kind(),
         ErrorKind::Evaluation
     );
-    let err = support::roll_error("1d1000000!!**9223372036854775807", &[1_000_000, 1]);
+    let err = support::roll_error("1d1000000!!*9223372036854775807", &[1_000_000, 1]);
+    assert_eq!(err.kind(), ErrorKind::Evaluation);
+    let err = support::roll_error(
+        "floor(1d6/9223372036854775807*9223372036854775807*9223372036854775807)",
+        &[6],
+    );
     assert_eq!(err.kind(), ErrorKind::Evaluation);
 }
 
-/// [8#11] [13.3#1] [13.3#2] [13.3#3] [13.3#4] [13.3#5] [13.3#6] [13.3#7] [13.3#8] [13.3#9] [13.3#10] [13.3#11] [13.3#12]
+/// [4.1#9] [13.3#1] [13.3#2] [13.3#3] [13.3#4] [13.3#5] [13.3#6] [13.3#7] [13.3#8] [13.3#9] [13.3#10] [13.3#11] [13.3#12]
 /// Annotation and face text come back as data, never interpreted; bidirectional format characters are allowed.
 #[test]
 fn untrusted_text_is_returned_as_data() {
@@ -299,7 +308,7 @@ fn untrusted_text_stays_out_of_diagnostics() {
     }
 }
 
-/// [4.2#14] A die with string faces takes no modifier.
+/// [6.2#11] A die with string faces takes no modifier.
 #[test]
 fn string_faces_take_no_modifier() {
     accepted("2d{fire,ice}");
@@ -308,8 +317,9 @@ fn string_faces_take_no_modifier() {
     rejected("2d{fire,ice}U");
 }
 
-/// [6.3#8] [8.7#10] Notation is the one input: there is no options object, and several independent
-/// rolls are several calls, never a comma-separated string.
+/// [6.3#8] [5.3#33] [8.2#7] Notation is the one input: there is no options object, so no
+/// order of options to keep, and several independent rolls are several calls, never a
+/// comma-separated string.
 #[test]
 fn notation_is_the_only_input() {
     rejected("1d20+5, 2d6");
@@ -317,7 +327,7 @@ fn notation_is_the_only_input() {
     assert_eq!(rolled("2d6", &[3, 4]).total, Some(7));
 }
 
-/// [6.8.3#13] A repeated notation has one result per evaluation and no combined total.
+/// [5.7#12] A repeated notation has one result per evaluation and no combined total.
 #[test]
 fn a_repeat_has_no_combined_total() {
     let roll = randsum::roll_with("1d6x3", &mut Replay::new(vec![1, 2, 3])).unwrap();
@@ -327,7 +337,7 @@ fn a_repeat_has_no_combined_total() {
     assert_eq!(totals, [Some(1), Some(2), Some(3)]);
 }
 
-/// [9.5#2] Invalid notation is rejected before any die is rolled.
+/// [10.4#2] Invalid notation is rejected before any die is rolled.
 #[test]
 fn invalid_notation_rolls_nothing() {
     for notation in ["4d6L!+2L", "(1d6+2", "{1d6,1d8}!", "4d6sf{<3}#{>4}", "2*3"] {
@@ -367,11 +377,9 @@ fn readings_where_the_spec_leaves_room() {
     assert_eq!(rolled("{1d6,1d6,1d6}LH", &[1, 5, 3]).total, Some(3));
     // Keep Middle and Keep with another modifier between them: no rule forbids it.
     accepted("4d10KM!{>5}K2");
-    // Margin Below is a Scale modifier, which a geometric die takes (4.3).
-    assert_eq!(rolled("2g6ms{<10}", &[3, 4]).total, Some(3));
 }
 
-/// [10.9.1#15] [10.9.1#17] [10.9.1#22] [10.9.1#35] In this crate's own interface a roll record is
+/// [C3.1#15] [C3.1#18] [C3.1#23] [C3.1#37] In this crate's own interface a roll record is
 /// each [`randsum::ExpressionRoll`]'s steps and the evaluation's expression tree.
 #[test]
 fn a_roll_records_each_step_and_the_arithmetic() {
@@ -406,9 +414,9 @@ fn a_roll_records_each_step_and_the_arithmetic() {
     assert_eq!((&right.kind, right.value), (&NodeKind::Number, Some(2)));
 }
 
-/// [10.9.2#22] A draw die's first step reads as values drawn without replacement;
+/// [C3.2#23] [12#15] A draw die's first step reads as values drawn without replacement;
 /// the shared tests can't replay a draw, so it is checked here. Each step carries its
-/// sentence in [`randsum::Step::description`].
+/// sentence in [`randsum::Step::description`], in English only.
 #[test]
 fn a_draw_describes_its_values() {
     let roll = accepted("3DD6")
@@ -454,4 +462,110 @@ fn a_repeated_bound_reads_once() {
         described("4d6C{<2,<3}", vec![1, 2, 5, 6]),
         "Raise dice to at least 3"
     );
+}
+
+/// RDN 1.0.0: a rounding function divides exactly and rounds once (Section 5.4); the
+/// record holds the fraction in lowest terms and the function's node.
+#[test]
+fn functions_round_exact_fractions() {
+    use randsum::{Fraction, Function, NodeKind};
+    let total = |n: &str, r: &[i64]| rolled(n, r).total;
+    assert_eq!(total("floor((1d20-10)/2)", &[9]), Some(-1));
+    assert_eq!(total("(1d20-10)//2", &[9]), Some(0));
+    assert_eq!(total("ceil(1d20/3)", &[10]), Some(4));
+    assert_eq!(total("round(1d6/4)", &[2]), Some(1));
+    assert_eq!(total("round(-1d6/4)", &[2]), Some(-1));
+    assert_eq!(total("round(1d6/4)", &[1]), Some(0));
+    assert_eq!(total("abs(1d6-5)", &[2]), Some(3));
+    assert_eq!(total("floor(1d6/2/2)", &[6]), Some(1));
+    assert_eq!(total("floor(1d6/4+1d6/4)", &[3, 3]), Some(1));
+    assert_eq!(total("2*ceil(1d6/2)+1", &[5]), Some(7));
+    assert_eq!(total("{floor(1d6/2),1}K", &[6]), Some(3));
+    let roll = accepted("floor(1d6/4)")
+        .roll_with(&mut Replay::new(vec![3]), Limits::default())
+        .unwrap();
+    let node = &roll.evaluations[0].expression;
+    let NodeKind::Function { function, operand } = &node.kind else {
+        panic!("a function node");
+    };
+    assert_eq!((*function, node.value), (Function::Floor, Some(0)));
+    assert_eq!(operand.value, None);
+    assert_eq!(
+        operand.fraction,
+        Some(Fraction {
+            numerator: 3,
+            denominator: 4
+        })
+    );
+    assert_eq!(
+        support::roll_error("floor(1d6/(1d2-1))", &[3, 1]).kind(),
+        ErrorKind::Evaluation
+    );
+    for bad in [
+        "1d6/2",
+        "abs(1d6/2)",
+        "floor (1d6/2)",
+        "floor(1d6/2)L",
+        "floor(1d6/2)[x]",
+        "floor(1d6/0)",
+        "floor(7/2)",
+        "floor()",
+        "max(1d6,3)",
+        "{1d6/2,1}K",
+    ] {
+        rejected(bad);
+    }
+    accepted("abs(floor(1d6/2))");
+    accepted("floor(7/2)+1d6");
+}
+
+/// RDN 1.0.0: Count weights a condition with `*W`, a die counting the largest weight it
+/// matches (Section 8.8.1).
+#[test]
+fn weighted_counts() {
+    let t = |n: &str, r: &[i64]| rolled(n, r).total;
+    assert_eq!(t("6d10#{>=7,10*2}", &[10, 8, 3, 7, 10, 1]), Some(6));
+    assert_eq!(t("4d10#{>=7*2,10*3}", &[10, 8, 3, 7]), Some(7));
+    assert_eq!(t("4d10#{>=7,10*2,<=1*2}", &[10, 8, 1, 1]), Some(-1));
+    for bad in [
+        "4d6#{6*0}",
+        "5d10S{7*2}",
+        "4d6R{1*2}",
+        "5d10cs>=7*2",
+        "4d6sf{1*2}",
+    ] {
+        rejected(bad);
+    }
+    let roll = accepted("6d10#{>=7,10*2}")
+        .roll_with(
+            &mut Replay::new(vec![10, 8, 3, 7, 10, 1]),
+            Limits::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        roll.evaluations[0].expressions[0].steps[1].description,
+        "Count dice showing 10, or 7 or more, dice showing 10 counting 2 each"
+    );
+}
+
+/// RDN 1.0.0: a pool group of one member takes no Keep or Drop (Section 5.5); `**`, `gN`
+/// and the other reserved characters and names are errors (Section 4.5).
+#[test]
+fn one_member_groups_and_reserved_notation() {
+    rejected("{4d6+2d8}K");
+    rejected("{4d6+2d8}L");
+    assert_eq!(rolled("{1d20+5}#{>=15}", &[12]).total, Some(1));
+    for bad in [
+        "2d6**2",
+        "g6",
+        "3g6",
+        "4d6a",
+        "4d6t2",
+        "1d6@",
+        "caith:4d6k3",
+        "1d6$",
+        "1d6|2",
+    ] {
+        rejected(bad);
+    }
 }

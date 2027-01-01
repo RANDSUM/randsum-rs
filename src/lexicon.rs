@@ -1,12 +1,13 @@
-//! The vocabulary of RDN 0.15.0: every token of Appendix F and every modifier's
-//! faceted record (Appendix C).
+//! The vocabulary of RDN 1.0.0: every token of Appendix A and every modifier's
+//! record (Appendix B).
 //!
-//! Generated from `spec/lexicon/v0.15.0.json` by `tests/lexicon.rs`. Do not edit: run
+//! Generated from `spec/lexicon/v1.0.0.json` by `tests/lexicon.rs`. Do not edit: run
 //! `RDN_REGEN=1 cargo test --test lexicon`.
 
 use crate::classify::{Channel, Stage, Verb};
+use crate::model::BinaryOp;
 
-/// A modifier, alias, macro or directive (Section 3, Appendix C).
+/// A modifier, alias, macro or directive (Appendix B).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ModifierKind {
@@ -42,6 +43,8 @@ pub enum ModifierKind {
     Drop,
     /// Keep.
     Keep,
+    /// Keep lowest.
+    KeepLowest,
     /// Keep Middle.
     KeepMiddle,
     /// Count.
@@ -54,36 +57,25 @@ pub enum ModifierKind {
     SubtractFailures,
     /// Deduct Failures.
     DeductFailures,
-    /// Multiply.
-    Multiply,
-    /// Plus.
-    Plus,
-    /// Minus.
-    Minus,
     /// Margin of Success.
     MarginOfSuccess,
     /// Margin Below.
     MarginBelow,
-    /// Integer Divide.
-    IntegerDivide,
-    /// Modulo.
-    Modulo,
     /// Sort.
     Sort,
-    /// Multiply Total.
-    MultiplyTotal,
 }
 
-/// What a modifier is (Section 3.2), as the lexicon spells it.
+/// What a modifier is (Appendix B), as the lexicon spells it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RawStatus {
     Primitive,
     Alias(ModifierKind),
+    Operator(BinaryOp),
     Macro,
     Directive,
 }
 
-/// One modifier's faceted record.
+/// One modifier's record.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Feature {
     pub name: &'static str,
@@ -91,12 +83,12 @@ pub(crate) struct Feature {
     pub stage: Stage,
     pub verb: Option<Verb>,
     pub channel: Channel,
-    pub priority: u8,
+    pub section: &'static str,
 }
 
 impl ModifierKind {
-    /// Every kind, in the order of Appendix A.
-    pub const ALL: [ModifierKind; 31] = [
+    /// Every kind, in the order of Appendix B.
+    pub const ALL: [ModifierKind; 26] = [
         Self::Cap,
         Self::Replace,
         Self::Reroll,
@@ -113,21 +105,16 @@ impl ModifierKind {
         Self::Unique,
         Self::Drop,
         Self::Keep,
+        Self::KeepLowest,
         Self::KeepMiddle,
         Self::Count,
         Self::CountSuccesses,
         Self::CountFailures,
         Self::SubtractFailures,
         Self::DeductFailures,
-        Self::Multiply,
-        Self::Plus,
-        Self::Minus,
         Self::MarginOfSuccess,
         Self::MarginBelow,
-        Self::IntegerDivide,
-        Self::Modulo,
         Self::Sort,
-        Self::MultiplyTotal,
     ];
 
     #[allow(clippy::too_many_lines)]
@@ -139,7 +126,7 @@ impl ModifierKind {
                 stage: Stage::One,
                 verb: Some(Verb::Clamp),
                 channel: Channel::Pool,
-                priority: 10,
+                section: "8.4.1",
             },
             Self::Replace => Feature {
                 name: "Replace",
@@ -147,7 +134,7 @@ impl ModifierKind {
                 stage: Stage::One,
                 verb: Some(Verb::Map),
                 channel: Channel::Pool,
-                priority: 30,
+                section: "8.4.2",
             },
             Self::Reroll => Feature {
                 name: "Reroll",
@@ -155,7 +142,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Substitute),
                 channel: Channel::Pool,
-                priority: 40,
+                section: "8.5.1",
             },
             Self::RerollOnce => Feature {
                 name: "Reroll Once",
@@ -163,7 +150,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Substitute),
                 channel: Channel::Pool,
-                priority: 40,
+                section: "8.5.2",
             },
             Self::Explode => Feature {
                 name: "Explode",
@@ -171,7 +158,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Generate),
                 channel: Channel::Pool,
-                priority: 50,
+                section: "8.7.1",
             },
             Self::Compound => Feature {
                 name: "Compound",
@@ -179,7 +166,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Accumulate),
                 channel: Channel::Pool,
-                priority: 51,
+                section: "8.7.4",
             },
             Self::Penetrate => Feature {
                 name: "Penetrate",
@@ -187,7 +174,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Accumulate),
                 channel: Channel::Pool,
-                priority: 52,
+                section: "8.7.5",
             },
             Self::ExplodeSequence => Feature {
                 name: "Explode Sequence",
@@ -195,7 +182,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Generate),
                 channel: Channel::Pool,
-                priority: 53,
+                section: "8.7.6",
             },
             Self::Inflation => Feature {
                 name: "Inflation",
@@ -203,7 +190,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Generate),
                 channel: Channel::Pool,
-                priority: 53,
+                section: "8.7.7",
             },
             Self::Reduction => Feature {
                 name: "Reduction",
@@ -211,7 +198,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Generate),
                 channel: Channel::Pool,
-                priority: 53,
+                section: "8.7.8",
             },
             Self::WildDie => Feature {
                 name: "Wild Die",
@@ -219,7 +206,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: None,
                 channel: Channel::Pool,
-                priority: 55,
+                section: "8.7.9",
             },
             Self::ExplodeOnce => Feature {
                 name: "Explode Once",
@@ -227,7 +214,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Generate),
                 channel: Channel::Pool,
-                priority: 56,
+                section: "8.7.2",
             },
             Self::ExplodeLimit => Feature {
                 name: "Explode Limit",
@@ -235,7 +222,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Generate),
                 channel: Channel::Pool,
-                priority: 57,
+                section: "8.7.3",
             },
             Self::Unique => Feature {
                 name: "Unique",
@@ -243,7 +230,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Substitute),
                 channel: Channel::Pool,
-                priority: 60,
+                section: "8.5.3",
             },
             Self::Drop => Feature {
                 name: "Drop",
@@ -251,7 +238,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Filter),
                 channel: Channel::Pool,
-                priority: 65,
+                section: "8.6.1",
             },
             Self::Keep => Feature {
                 name: "Keep",
@@ -259,7 +246,15 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Filter),
                 channel: Channel::Pool,
-                priority: 66,
+                section: "8.6.2",
+            },
+            Self::KeepLowest => Feature {
+                name: "Keep lowest",
+                status: RawStatus::Alias(Self::Drop),
+                stage: Stage::Two,
+                verb: Some(Verb::Filter),
+                channel: Channel::Pool,
+                section: "8.6.2",
             },
             Self::KeepMiddle => Feature {
                 name: "Keep Middle",
@@ -267,7 +262,7 @@ impl ModifierKind {
                 stage: Stage::Two,
                 verb: Some(Verb::Filter),
                 channel: Channel::Pool,
-                priority: 65,
+                section: "8.6.3",
             },
             Self::Count => Feature {
                 name: "Count",
@@ -275,7 +270,7 @@ impl ModifierKind {
                 stage: Stage::Three,
                 verb: Some(Verb::Reinterpret),
                 channel: Channel::Total,
-                priority: 80,
+                section: "8.8.1",
             },
             Self::CountSuccesses => Feature {
                 name: "Count Successes",
@@ -283,7 +278,7 @@ impl ModifierKind {
                 stage: Stage::Three,
                 verb: Some(Verb::Reinterpret),
                 channel: Channel::Total,
-                priority: 80,
+                section: "8.8.2",
             },
             Self::CountFailures => Feature {
                 name: "Count Failures",
@@ -291,7 +286,7 @@ impl ModifierKind {
                 stage: Stage::Three,
                 verb: Some(Verb::Reinterpret),
                 channel: Channel::Total,
-                priority: 80,
+                section: "8.8.3",
             },
             Self::SubtractFailures => Feature {
                 name: "Subtract Failures",
@@ -299,7 +294,7 @@ impl ModifierKind {
                 stage: Stage::Three,
                 verb: Some(Verb::Reinterpret),
                 channel: Channel::Total,
-                priority: 81,
+                section: "8.8.4",
             },
             Self::DeductFailures => Feature {
                 name: "Deduct Failures",
@@ -307,39 +302,15 @@ impl ModifierKind {
                 stage: Stage::Three,
                 verb: Some(Verb::Reinterpret),
                 channel: Channel::Total,
-                priority: 82,
-            },
-            Self::Multiply => Feature {
-                name: "Multiply",
-                status: RawStatus::Primitive,
-                stage: Stage::Three,
-                verb: Some(Verb::Scale),
-                channel: Channel::Total,
-                priority: 85,
-            },
-            Self::Plus => Feature {
-                name: "Plus",
-                status: RawStatus::Primitive,
-                stage: Stage::Three,
-                verb: Some(Verb::Scale),
-                channel: Channel::Total,
-                priority: 90,
-            },
-            Self::Minus => Feature {
-                name: "Minus",
-                status: RawStatus::Alias(Self::Plus),
-                stage: Stage::Three,
-                verb: Some(Verb::Scale),
-                channel: Channel::Total,
-                priority: 91,
+                section: "8.8.5",
             },
             Self::MarginOfSuccess => Feature {
                 name: "Margin of Success",
-                status: RawStatus::Alias(Self::Plus),
+                status: RawStatus::Operator(BinaryOp::Subtract),
                 stage: Stage::Three,
                 verb: Some(Verb::Scale),
                 channel: Channel::Total,
-                priority: 91,
+                section: "8.9.1",
             },
             Self::MarginBelow => Feature {
                 name: "Margin Below",
@@ -347,23 +318,7 @@ impl ModifierKind {
                 stage: Stage::Three,
                 verb: Some(Verb::Scale),
                 channel: Channel::Total,
-                priority: 92,
-            },
-            Self::IntegerDivide => Feature {
-                name: "Integer Divide",
-                status: RawStatus::Primitive,
-                stage: Stage::Three,
-                verb: Some(Verb::Scale),
-                channel: Channel::Total,
-                priority: 93,
-            },
-            Self::Modulo => Feature {
-                name: "Modulo",
-                status: RawStatus::Primitive,
-                stage: Stage::Three,
-                verb: Some(Verb::Scale),
-                channel: Channel::Total,
-                priority: 94,
+                section: "8.9.2",
             },
             Self::Sort => Feature {
                 name: "Sort",
@@ -371,15 +326,7 @@ impl ModifierKind {
                 stage: Stage::Three,
                 verb: None,
                 channel: Channel::Pool,
-                priority: 95,
-            },
-            Self::MultiplyTotal => Feature {
-                name: "Multiply Total",
-                status: RawStatus::Alias(Self::Multiply),
-                stage: Stage::Three,
-                verb: Some(Verb::Scale),
-                channel: Channel::Total,
-                priority: 100,
+                section: "8.10",
             },
         }
     }
@@ -418,6 +365,8 @@ pub(crate) enum Operand {
     NonNegIntegerOpt,
     /// `none`.
     None,
+    /// `open-paren`.
+    OpenParen,
     /// `positive-integer`.
     PositiveInteger,
     /// `positive-integer condition-block?`.
@@ -432,17 +381,17 @@ pub(crate) enum Operand {
     SuccessesBlock,
     /// `unique-block?`.
     UniqueBlockOpt,
+    /// `weighted-condition-block`.
+    WeightedConditionBlock,
 }
 
-/// The Appendix F rule a token derives from.
+/// The Appendix A rule a token derives from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rule {
     /// `standard-die`.
     StandardDie,
     /// `custom-faces-die`.
     CustomFacesDie,
-    /// `geometric-die`.
-    GeometricDie,
     /// `draw-die`.
     DrawDie,
     /// `percentile-die`.
@@ -557,10 +506,14 @@ pub(crate) enum Rule {
     AddOp,
     /// `mul-op`.
     MulOp,
-    /// `mod-multiply-total`.
-    ModMultiplyTotal,
     /// `group-paren`.
     GroupParen,
+    /// `round-fn`.
+    RoundFn,
+    /// `abs-fn`.
+    AbsFn,
+    /// `div-op`.
+    DivOp,
     /// `pool-group`.
     PoolGroup,
     /// `annotation`.
@@ -574,12 +527,13 @@ pub(crate) enum TokenKind {
     Modifier,
     Alternative,
     Operator,
+    Function,
     Group,
     Directive,
     Annotation,
 }
 
-/// One token: literals matched without regard to case (Section 8.1), then an operand.
+/// One token: literals matched without regard to case (Section 4.2), then an operand.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Token {
     pub rule: Rule,
@@ -587,7 +541,7 @@ pub(crate) struct Token {
     pub feature: &'static str,
     pub literals: &'static [&'static str],
     pub operand: Operand,
-    /// The lowest conformance level that requires it (Table 10.1).
+    /// The lowest conformance level that requires it (Table 11.1).
     #[allow(dead_code)]
     pub level: u8,
     /// Where the specification defines it.
@@ -604,7 +558,7 @@ pub(crate) struct Token {
 }
 
 /// Every token, in the lexicon's order: of two matches of one length, the first wins.
-pub(crate) static TOKENS: [Token; 69] = [
+pub(crate) static TOKENS: [Token; 71] = [
     Token {
         rule: Rule::StandardDie,
         kind: TokenKind::Die,
@@ -612,7 +566,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["d"],
         operand: Operand::PositiveInteger,
         level: 1,
-        section: "4.1",
+        section: "6.1",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -625,20 +579,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["d"],
         operand: Operand::FaceBlock,
         level: 3,
-        section: "4.2",
-        not_before: &[],
-        reject_before: &[],
-        after: &[],
-        trailing: false,
-    },
-    Token {
-        rule: Rule::GeometricDie,
-        kind: TokenKind::Die,
-        feature: "Geometric",
-        literals: &["g"],
-        operand: Operand::PositiveInteger,
-        level: 4,
-        section: "4.3",
+        section: "6.2",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -651,7 +592,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["dd"],
         operand: Operand::PositiveInteger,
         level: 4,
-        section: "4.4",
+        section: "6.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -664,7 +605,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["d%"],
         operand: Operand::None,
         level: 3,
-        section: "4.5.1",
+        section: "6.4",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -677,7 +618,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["df"],
         operand: Operand::FateVariantOpt,
         level: 3,
-        section: "4.5.2",
+        section: "6.5",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -690,7 +631,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["z"],
         operand: Operand::PositiveInteger,
         level: 4,
-        section: "4.5.3",
+        section: "6.6",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -703,7 +644,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["dc"],
         operand: Operand::None,
         level: 4,
-        section: "4.5.4",
+        section: "6.7",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -716,7 +657,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["C"],
         operand: Operand::ConditionBlock,
         level: 3,
-        section: "6.4.2",
+        section: "8.4.1",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -729,7 +670,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["V"],
         operand: Operand::ReplaceBlock,
         level: 3,
-        section: "6.4.3",
+        section: "8.4.2",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -742,7 +683,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["R"],
         operand: Operand::ConditionBlockPositiveIntegerOpt,
         level: 2,
-        section: "6.5.2",
+        section: "8.5.1",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -755,7 +696,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["ro"],
         operand: Operand::ConditionBlock,
         level: 2,
-        section: "6.7.3",
+        section: "8.5.2",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -768,7 +709,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!"],
         operand: Operand::ConditionBlockOpt,
         level: 2,
-        section: "6.5.6",
+        section: "8.7.1",
         not_before: &[],
         reject_before: &["s{"],
         after: &[],
@@ -781,7 +722,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!o"],
         operand: Operand::ConditionBlockOpt,
         level: 4,
-        section: "6.5.11",
+        section: "8.7.2",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -794,7 +735,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!"],
         operand: Operand::PositiveIntegerConditionBlockOpt,
         level: 4,
-        section: "6.5.12",
+        section: "8.7.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -807,7 +748,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!!"],
         operand: Operand::NonNegIntegerOpt,
         level: 3,
-        section: "6.5.8",
+        section: "8.7.4",
         not_before: &[],
         reject_before: &["s{"],
         after: &[],
@@ -820,7 +761,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!!"],
         operand: Operand::ConditionBlock,
         level: 4,
-        section: "6.5.8",
+        section: "8.7.4",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -833,7 +774,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!p"],
         operand: Operand::NonNegIntegerOpt,
         level: 3,
-        section: "6.5.9",
+        section: "8.7.5",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -846,7 +787,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!p"],
         operand: Operand::ConditionBlock,
         level: 4,
-        section: "6.5.9",
+        section: "8.7.5",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -859,7 +800,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!s"],
         operand: Operand::SidesBlock,
         level: 4,
-        section: "6.5.7",
+        section: "8.7.6",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -872,7 +813,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!i"],
         operand: Operand::None,
         level: 4,
-        section: "6.7.9",
+        section: "8.7.7",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -885,7 +826,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!r"],
         operand: Operand::None,
         level: 4,
-        section: "6.7.10",
+        section: "8.7.8",
         not_before: &["{", "o{"],
         reject_before: &[],
         after: &[],
@@ -898,7 +839,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["W"],
         operand: Operand::None,
         level: 4,
-        section: "6.5.10",
+        section: "8.7.9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -911,7 +852,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["U"],
         operand: Operand::UniqueBlockOpt,
         level: 3,
-        section: "6.5.3",
+        section: "8.5.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -924,7 +865,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["L"],
         operand: Operand::NonNegIntegerOpt,
         level: 1,
-        section: "6.5.4",
+        section: "8.6.1",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -937,7 +878,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["H"],
         operand: Operand::NonNegIntegerOpt,
         level: 1,
-        section: "6.5.4",
+        section: "8.6.1",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -950,7 +891,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["D"],
         operand: Operand::ConditionBlock,
         level: 2,
-        section: "6.5.4",
+        section: "8.6.1",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -963,7 +904,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["K", "KH"],
         operand: Operand::PositiveIntegerOpt,
         level: 1,
-        section: "6.7.1",
+        section: "8.6.2",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -972,11 +913,11 @@ pub(crate) static TOKENS: [Token; 69] = [
     Token {
         rule: Rule::ModKeepLowest,
         kind: TokenKind::Modifier,
-        feature: "Keep",
+        feature: "Keep lowest",
         literals: &["kl"],
         operand: Operand::PositiveIntegerOpt,
         level: 1,
-        section: "6.7.1",
+        section: "8.6.2",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -988,8 +929,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Keep Middle",
         literals: &["km"],
         operand: Operand::PositiveIntegerOpt,
-        level: 3,
-        section: "6.7.2",
+        level: 4,
+        section: "8.6.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1002,7 +943,20 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["#"],
         operand: Operand::ConditionBlock,
         level: 2,
-        section: "6.6.2",
+        section: "8.8.1",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::ModCount,
+        kind: TokenKind::Modifier,
+        feature: "Count",
+        literals: &["#"],
+        operand: Operand::WeightedConditionBlock,
+        level: 4,
+        section: "8.8.1",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1015,7 +969,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["S"],
         operand: Operand::SuccessesBlock,
         level: 2,
-        section: "6.7.7",
+        section: "8.8.2",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1028,7 +982,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["F"],
         operand: Operand::IntegerBlock,
         level: 2,
-        section: "6.7.8",
+        section: "8.8.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1041,7 +995,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["sf"],
         operand: Operand::ConditionBlock,
         level: 4,
-        section: "6.6.7",
+        section: "8.8.4",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1054,7 +1008,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["df"],
         operand: Operand::ConditionBlock,
         level: 4,
-        section: "6.6.8",
+        section: "8.8.5",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1067,7 +1021,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["c"],
         operand: Operand::NonNegIntegerOpt,
         level: 4,
-        section: "4.5.4",
+        section: "6.7",
         not_before: &[],
         reject_before: &[],
         after: &[Rule::CoinDie],
@@ -1080,7 +1034,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["ms"],
         operand: Operand::IntegerBlock,
         level: 4,
-        section: "6.7.5",
+        section: "8.9.1",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1093,7 +1047,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["ms"],
         operand: Operand::MarginBelowBlock,
         level: 4,
-        section: "6.6.9",
+        section: "8.9.2",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1106,7 +1060,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["sa", "sd"],
         operand: Operand::None,
         level: 3,
-        section: "6.8.1",
+        section: "8.10",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1118,8 +1072,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Drop",
         literals: &["dh", "dl", "ph", "pl", "d"],
         operand: Operand::NonNegIntegerOpt,
-        level: 4,
-        section: "8.9",
+        level: 1,
+        section: "9",
         not_before: &["{"],
         reject_before: &[],
         after: &[],
@@ -1131,8 +1085,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Reroll",
         literals: &["rr", "r"],
         operand: Operand::BareConditionOpt,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1145,7 +1099,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["x"],
         operand: Operand::PositiveInteger,
         level: 4,
-        section: "6.8.3",
+        section: "5.7",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1157,8 +1111,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Explode",
         literals: &["x"],
         operand: Operand::BareConditionOpt,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1171,7 +1125,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["xo"],
         operand: Operand::BareConditionOpt,
         level: 4,
-        section: "8.9",
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1184,7 +1138,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["x"],
         operand: Operand::LimitCondition,
         level: 4,
-        section: "8.9",
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1196,8 +1150,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Cap",
         literals: &["min", "max", "mi", "ma"],
         operand: Operand::NonNegInteger,
-        level: 4,
-        section: "8.9",
+        level: 3,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1209,8 +1163,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Count",
         literals: &["cs", "cf"],
         operand: Operand::BareConditionOpt,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1223,7 +1177,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["df"],
         operand: Operand::BareConditionOpt,
         level: 4,
-        section: "8.9",
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1235,8 +1189,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Count",
         literals: &["even", "odd"],
         operand: Operand::None,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1249,7 +1203,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["ms"],
         operand: Operand::BareCondition,
         level: 4,
-        section: "8.9",
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1262,7 +1216,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["sf"],
         operand: Operand::BareConditionOpt,
         level: 4,
-        section: "8.9",
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1274,8 +1228,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Reroll Once",
         literals: &["ro"],
         operand: Operand::BareConditionOpt,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &["{"],
         reject_before: &[],
         after: &[],
@@ -1287,8 +1241,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Explode",
         literals: &["e"],
         operand: Operand::BareCondition,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1301,7 +1255,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["ra"],
         operand: Operand::BareCondition,
         level: 4,
-        section: "8.9",
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1313,8 +1267,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Explode",
         literals: &["!"],
         operand: Operand::Comparison,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1327,7 +1281,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!!"],
         operand: Operand::Comparison,
         level: 4,
-        section: "8.9",
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1340,7 +1294,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["!p"],
         operand: Operand::Comparison,
         level: 4,
-        section: "8.9",
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1352,8 +1306,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Drop",
         literals: &["p"],
         operand: Operand::BareCondition,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1365,8 +1319,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Sort",
         literals: &["s"],
         operand: Operand::None,
-        level: 4,
-        section: "8.9",
+        level: 3,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1378,8 +1332,8 @@ pub(crate) static TOKENS: [Token; 69] = [
         feature: "Count",
         literals: &[">=", "<=", ">", "<", "="],
         operand: Operand::NonNegInteger,
-        level: 4,
-        section: "8.9",
+        level: 2,
+        section: "9",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1392,7 +1346,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["+"],
         operand: Operand::None,
         level: 1,
-        section: "6.6.4",
+        section: "5.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1405,7 +1359,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["-"],
         operand: Operand::None,
         level: 1,
-        section: "6.7.4",
+        section: "5.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1418,7 +1372,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["*"],
         operand: Operand::None,
         level: 1,
-        section: "6.6.3",
+        section: "5.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1431,7 +1385,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["//"],
         operand: Operand::None,
         level: 3,
-        section: "6.6.5",
+        section: "5.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1444,20 +1398,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["%"],
         operand: Operand::None,
         level: 3,
-        section: "6.6.6",
-        not_before: &[],
-        reject_before: &[],
-        after: &[],
-        trailing: false,
-    },
-    Token {
-        rule: Rule::ModMultiplyTotal,
-        kind: TokenKind::Operator,
-        feature: "Multiply Total",
-        literals: &["**"],
-        operand: Operand::NonNegInteger,
-        level: 3,
-        section: "6.7.6",
+        section: "5.3",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1470,7 +1411,46 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["(", ")"],
         operand: Operand::None,
         level: 2,
-        section: "8.7",
+        section: "5.3",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::RoundFn,
+        kind: TokenKind::Function,
+        feature: "Rounding functions",
+        literals: &["floor", "ceil", "round"],
+        operand: Operand::OpenParen,
+        level: 3,
+        section: "5.4",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::AbsFn,
+        kind: TokenKind::Function,
+        feature: "Rounding functions",
+        literals: &["abs"],
+        operand: Operand::OpenParen,
+        level: 3,
+        section: "5.4",
+        not_before: &[],
+        reject_before: &[],
+        after: &[],
+        trailing: false,
+    },
+    Token {
+        rule: Rule::DivOp,
+        kind: TokenKind::Operator,
+        feature: "Rounding functions",
+        literals: &["/"],
+        operand: Operand::None,
+        level: 3,
+        section: "5.4",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1483,7 +1463,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["{", ",", "}"],
         operand: Operand::None,
         level: 3,
-        section: "8.10",
+        section: "5.5",
         not_before: &[],
         reject_before: &[],
         after: &[],
@@ -1496,7 +1476,7 @@ pub(crate) static TOKENS: [Token; 69] = [
         literals: &["["],
         operand: Operand::AnnotationText,
         level: 3,
-        section: "6.8.2",
+        section: "5.6",
         not_before: &[],
         reject_before: &[],
         after: &[],

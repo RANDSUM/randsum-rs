@@ -1,5 +1,5 @@
 //! `src/lexicon.rs` is generated from the specification's lexicon,
-//! `spec/lexicon/v<version>.json`: the tokens of Appendix F with the operand each
+//! `spec/lexicon/v<version>.json`: the tokens of Appendix A with the operand each
 //! takes, and the faceted record of every modifier (Appendix C). The same file
 //! generates the TypeScript roller's lexer, so the two read notation alike.
 //!
@@ -43,7 +43,7 @@ fn str_list(items: &[String]) -> String {
 
 fn verb(name: &str) -> String {
     match name {
-        // A macro has no verb; the tables show Dispatch to mark it (Section 3).
+        // A macro has no verb; the tables show Dispatch to mark it (Appendix B).
         "None" | "Dispatch" => "None".to_owned(),
         v => format!("Some(Verb::{v})"),
     }
@@ -55,13 +55,14 @@ fn generate(lexicon: &Value) -> String {
     let version = lexicon["specVersion"].as_str().unwrap();
     writeln!(
         out,
-        "//! The vocabulary of RDN {version}: every token of Appendix F and every modifier's\n\
-         //! faceted record (Appendix C).\n\
+        "//! The vocabulary of RDN {version}: every token of Appendix A and every modifier's\n\
+         //! record (Appendix B).\n\
          //!\n\
          //! Generated from `spec/lexicon/v{version}.json` by `tests/lexicon.rs`. Do not edit: run\n\
          //! `RDN_REGEN=1 cargo test --test lexicon`.\n\
          \n\
-         use crate::classify::{{Channel, Stage, Verb}};\n"
+         use crate::classify::{{Channel, Stage, Verb}};\n\
+         use crate::model::BinaryOp;\n"
     )
     .unwrap();
 
@@ -69,7 +70,7 @@ fn generate(lexicon: &Value) -> String {
     let features = lexicon["features"].as_array().unwrap();
     writeln!(
         out,
-        "/// A modifier, alias, macro or directive (Section 3, Appendix C).\n\
+        "/// A modifier, alias, macro or directive (Appendix B).\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n\
          #[non_exhaustive]\n\
          pub enum ModifierKind {{"
@@ -83,18 +84,18 @@ fn generate(lexicon: &Value) -> String {
 
     writeln!(
         out,
-        "/// What a modifier is (Section 3.2), as the lexicon spells it.\n\
+        "/// What a modifier is (Appendix B), as the lexicon spells it.\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
-         pub(crate) enum RawStatus {{\n    Primitive,\n    Alias(ModifierKind),\n    Macro,\n    Directive,\n}}\n\n\
-         /// One modifier's faceted record.\n\
+         pub(crate) enum RawStatus {{\n    Primitive,\n    Alias(ModifierKind),\n    Operator(BinaryOp),\n    Macro,\n    Directive,\n}}\n\n\
+         /// One modifier's record.\n\
          #[derive(Clone, Copy, Debug)]\n\
-         pub(crate) struct Feature {{\n    pub name: &'static str,\n    pub status: RawStatus,\n    pub stage: Stage,\n    pub verb: Option<Verb>,\n    pub channel: Channel,\n    pub priority: u8,\n}}\n"
+         pub(crate) struct Feature {{\n    pub name: &'static str,\n    pub status: RawStatus,\n    pub stage: Stage,\n    pub verb: Option<Verb>,\n    pub channel: Channel,\n    pub section: &'static str,\n}}\n"
     )
     .unwrap();
 
     writeln!(
         out,
-        "impl ModifierKind {{\n    /// Every kind, in the order of Appendix A.\n    pub const ALL: [ModifierKind; {}] = [",
+        "impl ModifierKind {{\n    /// Every kind, in the order of Appendix B.\n    pub const ALL: [ModifierKind; {}] = [",
         features.len()
     )
     .unwrap();
@@ -109,10 +110,13 @@ fn generate(lexicon: &Value) -> String {
     for f in features {
         let name = f["name"].as_str().unwrap();
         let status = match f["status"].as_str().unwrap() {
-            "alias" => format!(
-                "RawStatus::Alias(Self::{})",
-                camel(f["aliasOf"].as_str().unwrap())
-            ),
+            // An alias of an operator (Margin of Success of Minus) names no modifier.
+            "alias" => match f["aliasOf"].as_str().unwrap() {
+                "Plus" => "RawStatus::Operator(BinaryOp::Add)".to_owned(),
+                "Minus" => "RawStatus::Operator(BinaryOp::Subtract)".to_owned(),
+                "Multiply" => "RawStatus::Operator(BinaryOp::Multiply)".to_owned(),
+                of => format!("RawStatus::Alias(Self::{})", camel(of)),
+            },
             s => format!("RawStatus::{}", camel(s)),
         };
         let stage = match f["stage"].as_u64().unwrap() {
@@ -122,18 +126,23 @@ fn generate(lexicon: &Value) -> String {
         };
         writeln!(
             out,
-            "            Self::{} => Feature {{\n                name: {name:?},\n                status: {status},\n                stage: Stage::{stage},\n                verb: {},\n                channel: Channel::{},\n                priority: {},\n            }},",
+            "            Self::{} => Feature {{\n                name: {name:?},\n                status: {status},\n                stage: Stage::{stage},\n                verb: {},\n                channel: Channel::{},\n                section: {:?},\n            }},",
             camel(name),
             verb(f["verb"].as_str().unwrap()),
             camel(f["channel"].as_str().unwrap()),
-            f["priority"]
+            f["section"].as_str().unwrap(),
         )
         .unwrap();
     }
     writeln!(out, "        }}\n    }}\n}}\n").unwrap();
 
-    // Tokens.
-    let tokens = lexicon["tokens"].as_array().unwrap();
+    // Tokens: a retired one is reserved (Section 4.5), so it matches nothing.
+    let tokens: Vec<&Value> = lexicon["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t.get("retired").is_none())
+        .collect();
     let mut operands: Vec<String> = lexicon["operands"]
         .as_object()
         .unwrap()
@@ -159,7 +168,7 @@ fn generate(lexicon: &Value) -> String {
     writeln!(out, "}}\n").unwrap();
 
     let mut rules: Vec<String> = Vec::new();
-    for t in tokens {
+    for t in &tokens {
         let r = t["rule"].as_str().unwrap().to_owned();
         if !rules.contains(&r) {
             rules.push(r);
@@ -167,7 +176,7 @@ fn generate(lexicon: &Value) -> String {
     }
     writeln!(
         out,
-        "/// The Appendix F rule a token derives from.\n\
+        "/// The Appendix A rule a token derives from.\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
          pub(crate) enum Rule {{"
     )
@@ -181,16 +190,16 @@ fn generate(lexicon: &Value) -> String {
         out,
         "/// What a token is.\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
-         pub(crate) enum TokenKind {{\n    Die,\n    Modifier,\n    Alternative,\n    Operator,\n    Group,\n    Directive,\n    Annotation,\n}}\n\n\
-         /// One token: literals matched without regard to case (Section 8.1), then an operand.\n\
+         pub(crate) enum TokenKind {{\n    Die,\n    Modifier,\n    Alternative,\n    Operator,\n    Function,\n    Group,\n    Directive,\n    Annotation,\n}}\n\n\
+         /// One token: literals matched without regard to case (Section 4.2), then an operand.\n\
          #[derive(Clone, Copy, Debug)]\n\
-         pub(crate) struct Token {{\n    pub rule: Rule,\n    pub kind: TokenKind,\n    pub feature: &'static str,\n    pub literals: &'static [&'static str],\n    pub operand: Operand,\n    /// The lowest conformance level that requires it (Table 10.1).\n    #[allow(dead_code)]\n    pub level: u8,\n    /// Where the specification defines it.\n    #[allow(dead_code)]\n    pub section: &'static str,\n    /// The token does not match when one of these follows its literal.\n    pub not_before: &'static [&'static str],\n    /// With no operand written, one of these after the literal is an error (P3).\n    pub reject_before: &'static [&'static str],\n    /// The token follows only these rules.\n    pub after: &'static [Rule],\n    /// The token matches only where nothing but more of it follows.\n    pub trailing: bool,\n}}\n\n\
+         pub(crate) struct Token {{\n    pub rule: Rule,\n    pub kind: TokenKind,\n    pub feature: &'static str,\n    pub literals: &'static [&'static str],\n    pub operand: Operand,\n    /// The lowest conformance level that requires it (Table 11.1).\n    #[allow(dead_code)]\n    pub level: u8,\n    /// Where the specification defines it.\n    #[allow(dead_code)]\n    pub section: &'static str,\n    /// The token does not match when one of these follows its literal.\n    pub not_before: &'static [&'static str],\n    /// With no operand written, one of these after the literal is an error (P3).\n    pub reject_before: &'static [&'static str],\n    /// The token follows only these rules.\n    pub after: &'static [Rule],\n    /// The token matches only where nothing but more of it follows.\n    pub trailing: bool,\n}}\n\n\
          /// Every token, in the lexicon's order: of two matches of one length, the first wins.\n\
          pub(crate) static TOKENS: [Token; {}] = [",
         tokens.len()
     )
     .unwrap();
-    for t in tokens {
+    for t in &tokens {
         let operand = t["operand"].as_str().unwrap();
         let operand = if let Some(base) = operand.strip_suffix('?') {
             format!("{}Opt", camel(base))
@@ -238,9 +247,9 @@ fn the_lexicon_is_generated_from_the_spec() {
     );
 }
 
-/// The whitespace characters the lexicon names are exactly the four of Section 8.2.
+/// The whitespace characters the lexicon names are exactly the four of Section 4.3.
 #[test]
-fn the_lexicon_names_the_whitespace_of_section_8_2() {
+fn the_lexicon_names_the_whitespace_of_section_4_3() {
     let lexicon: Value = serde_json::from_str(&fs::read_to_string(source()).unwrap()).unwrap();
     let mut ws = strs(&lexicon["whitespace"]);
     ws.sort();

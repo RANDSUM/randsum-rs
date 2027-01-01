@@ -1,39 +1,39 @@
-//! Parsing and validation (Sections 4 to 9, Appendix F).
+//! Parsing and validation (Sections 4 to 10, Appendix A).
 //!
-//! Notation is an arithmetic expression (Section 8.7) read by recursive descent.
+//! Notation is an arithmetic expression (Section 5.3) read by recursive descent.
 //! Die cores and modifiers are matched against the specification's lexicon
 //! (`src/lexicon.rs`, generated): at each position the longest whole token wins
-//! and is committed, the first listed winning a tie (Section 8.3, P3, P10).
+//! and is committed, the first listed winning a tie (Section 4.4, P3, P10).
 //! Alternative spellings are rewritten to their RDN modifiers as they are read
-//! (Section 8.9), and every rule the grammar cannot carry is checked once a die
+//! (Section 9), and every rule the grammar cannot carry is checked once a die
 //! expression is complete (P8).
 
 use crate::error::Error;
 use crate::eval::Limits;
 use crate::lexicon::{Operand, Rule, TOKENS, Token, TokenKind};
 use crate::model::{
-    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
-    PoolGroup, Replacement, SortOrder,
+    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Function, Modifier,
+    Notation, Op, PoolGroup, Replacement, SortOrder,
 };
 
 /// The longest notation accepted, in characters (Section 13.1).
 pub const MAX_LENGTH: usize = 1000;
 
-/// The most evaluations a repeated notation may ask for (Section 9.4).
+/// The most evaluations a repeated notation may ask for (Section 10.3).
 pub const MAX_EVALUATIONS: u64 = 100_000;
 
 /// How deeply parentheses and pool groups may nest (Section 13.1).
 pub const MAX_DEPTH: usize = 64;
 
-/// The standard die set of Inflation and Reduction (Sections 6.7.9, 6.7.10).
+/// The standard die set of Inflation and Reduction (Sections 8.7.7, 8.7.8).
 pub(crate) const STANDARD_SIZES: [u64; 7] = [4, 6, 8, 10, 12, 20, 100];
 
-/// The whitespace of Section 8.2, and nothing else.
+/// The whitespace of Section 4.3, and nothing else.
 fn is_whitespace(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n')
 }
 
-/// A character Section 8 allows in annotation or face text: the Unicode
+/// A character Section 4.1 allows in annotation or face text: the Unicode
 /// Assignables of RFC 9839 less tab, line feed, carriage return, U+2028 and U+2029.
 pub(crate) fn is_text_char(c: char) -> bool {
     let n = u32::from(c);
@@ -61,6 +61,7 @@ pub(crate) fn parse(notation: &str, limits: Limits) -> Result<Notation, Error> {
         depth: 0,
         dice: 0,
         number_annotations: Vec::new(),
+        exact: false,
     };
     let mut parsed = parser.notation()?;
     parser.place_number_annotations(parsed.expression_mut())?;
@@ -76,9 +77,11 @@ struct Parser {
     depth: usize,
     /// Die expressions read so far.
     dice: usize,
-    /// An annotation after a number names the die expression before it (6.8.2):
+    /// An annotation after a number names the die expression before it (5.6):
     /// that die expression's index, and the text.
     number_annotations: Vec<(usize, String)>,
+    /// Whether `/` divides here: within `floor`, `ceil` or `round` (Section 5.4).
+    exact: bool,
 }
 
 /// One lexicon token matched at a position.
@@ -148,7 +151,7 @@ impl Parser {
         }
     }
 
-    /// `ows`: whitespace where Section 8.2 allows it.
+    /// `ows`: whitespace where Section 4.3 allows it.
     fn ows(&mut self) {
         while self.peek().is_some_and(is_whitespace) {
             self.pos += 1;
@@ -172,7 +175,7 @@ impl Parser {
             )));
         }
         let text: String = self.chars[start..self.pos].iter().collect();
-        // Every operand is an integer the roller can represent exactly (Section 9.4).
+        // Every operand is an integer the roller can represent exactly (Section 10.3).
         text.parse::<u64>()
             .ok()
             .filter(|&n| i64::try_from(n).is_ok())
@@ -237,6 +240,7 @@ impl Parser {
     }
 
     /// The length of `operand` at `at`; `None` when it is required and absent.
+    #[allow(clippy::too_many_lines)]
     fn operand_len(&self, operand: Operand, at: usize) -> Option<usize> {
         let digits = |i| {
             let n = self.len_digits(i);
@@ -332,6 +336,16 @@ impl Parser {
             } else {
                 0
             }),
+            Operand::WeightedConditionBlock => self.len_block(at, &|j| {
+                let c = self.len_condition(j)?;
+                if self.chars.get(j + c) == Some(&'*') {
+                    Some(c + 1 + self.len_positive(j + c + 1)?)
+                } else {
+                    Some(c)
+                }
+            }),
+            // A function reads its own argument (Section 5.4).
+            Operand::OpenParen => (self.chars.get(at) == Some(&'(')).then_some(1),
             Operand::AnnotationText => None,
         }
     }
@@ -350,7 +364,7 @@ impl Parser {
         true
     }
 
-    /// The longest lexicon token of `kinds` at the current position (Section 8.3).
+    /// The longest lexicon token of `kinds` at the current position (Section 4.4).
     fn longest(&self, kinds: &[TokenKind], after: Option<Rule>) -> Option<Match> {
         let mut best: Option<(usize, Match)> = None;
         for token in &TOKENS {
@@ -395,7 +409,7 @@ impl Parser {
         let (start, end) = m.operand;
         if start == end && m.token.reject_before.iter().any(|w| self.at_word(start, w)) {
             return Err(Error::invalid(format!(
-                "`{}` before `{}` reads two ways (Section 8.3)",
+                "`{}` before `{}` reads two ways (Section 4.4)",
                 m.literal,
                 m.token.reject_before.join("`, `")
             )));
@@ -422,7 +436,7 @@ impl Parser {
         Ok(value)
     }
 
-    // ---- Expressions (Section 8.7) ----------------------------------------
+    // ---- Expressions (Section 5.3) ----------------------------------------
 
     fn notation(&mut self) -> Result<Notation, Error> {
         let expression = self.expression()?;
@@ -438,32 +452,9 @@ impl Parser {
         Ok(Notation::new(expression, repeats))
     }
 
-    /// `expression`: a sum, and any `**N` with what follows it (6.7.6, P11).
+    /// `expression`: a sum (Section 5.3).
     fn expression(&mut self) -> Result<Expr, Error> {
-        let mut e = self.sum()?;
-        loop {
-            let save = self.pos;
-            self.ows();
-            if !self.at("**") {
-                self.pos = save;
-                return Ok(e);
-            }
-            self.pos += 2;
-            if !self.at_digit() {
-                return Err(Error::syntax(format!(
-                    "`**` takes a number (Section 8.3) at {}",
-                    self.here()
-                )));
-            }
-            let factor = self.digits()?;
-            e = Expr::MultiplyTotal {
-                inner: Box::new(e),
-                factor,
-            };
-            // The expression continues from the product, as the first factor of a term.
-            let term = self.more_factors(e)?;
-            e = self.more_terms(term)?;
-        }
+        self.sum()
     }
 
     /// `sum = [sign] term *(add-op term)`.
@@ -516,8 +507,9 @@ impl Parser {
             let save = self.pos;
             self.ows();
             let op = if self.at("**") {
-                self.pos = save;
-                return Ok(left);
+                return Err(Error::syntax(
+                    "`**` is not RDN: write `*` to multiply (Sections 4.5 and 5.3)",
+                ));
             } else if self.eat("*") {
                 BinaryOp::Multiply
             } else if self.eat("//") {
@@ -525,19 +517,27 @@ impl Parser {
             } else if self.eat("%") {
                 BinaryOp::Remainder
             } else if self.peek() == Some('/') {
-                return Err(Error::syntax(
-                    "`/` is not RDN: write `//` for integer division (Section 8.3)",
-                ));
+                if !self.exact {
+                    return Err(Error::syntax(
+                        "`/` divides only within `floor`, `ceil` or `round`: write `//` for integer division (Section 5.3)",
+                    ));
+                }
+                self.pos += 1;
+                BinaryOp::ExactDivide
             } else {
                 self.pos = save;
                 return Ok(left);
             };
             self.ows();
             let right = self.factor()?;
-            if matches!(op, BinaryOp::Divide | BinaryOp::Remainder)
-                && matches!(right, Expr::Number(0))
+            if matches!(
+                op,
+                BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::ExactDivide
+            ) && matches!(right, Expr::Number(0))
             {
-                return Err(Error::invalid("a divisor written as 0 (Section 8.7)"));
+                return Err(Error::invalid(
+                    "a divisor written as 0 (Sections 5.3 and 5.4)",
+                ));
             }
             left = Expr::Binary {
                 op,
@@ -555,22 +555,28 @@ impl Parser {
                 self.enter()?;
                 self.ows();
                 if self.peek() == Some(')') {
-                    return Err(Error::syntax("empty parentheses (Section 8.7)"));
+                    return Err(Error::syntax("empty parentheses (Section 5.3)"));
                 }
                 let inner = self.expression()?;
                 self.ows();
                 if !self.eat(")") {
                     return Err(match self.peek() {
-                        None => Error::syntax("an unclosed parenthesis (Section 8.7)"),
+                        None => Error::syntax("an unclosed parenthesis (Section 5.3)"),
                         _ => self.unexpected(),
                     });
                 }
                 self.depth -= 1;
                 Ok(Expr::Paren(Box::new(inner)))
             }
-            Some('{') => self.pool_group(),
+            Some('{') => {
+                let exact = std::mem::replace(&mut self.exact, false);
+                let group = self.pool_group();
+                self.exact = exact;
+                group
+            }
+            Some(c) if c.is_ascii_alphabetic() && self.name_call().is_some() => self.function(),
             Some('+' | '-' | '*' | '/' | '%') => Err(Error::syntax(format!(
-                "two operators together at {} (Section 8.7)",
+                "two operators together at {} (Section 5.3)",
                 self.here()
             ))),
             None => Err(Error::syntax(
@@ -599,6 +605,58 @@ impl Parser {
         }
     }
 
+    /// The length of a name of ASCII letters directly followed by `(` here, if there.
+    fn name_call(&self) -> Option<usize> {
+        let n = self.chars[self.pos..]
+            .iter()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .count();
+        (n > 0 && self.chars.get(self.pos + n) == Some(&'(')).then_some(n)
+    }
+
+    /// A function (Section 5.4), or a reserved name followed by `(` (Section 4.5).
+    fn function(&mut self) -> Result<Expr, Error> {
+        let Some(m) = self.longest(&[TokenKind::Function], None) else {
+            let name: String = self.chars[self.pos..self.pos + self.name_call().unwrap_or(0)]
+                .iter()
+                .collect();
+            return Err(Error::syntax(format!(
+                "`{name}(` is reserved: RDN's functions are floor, ceil, round and abs (Section 4.5)"
+            )));
+        };
+        let function = match m.literal {
+            "floor" => Function::Floor,
+            "ceil" => Function::Ceil,
+            "round" => Function::Round,
+            _ => Function::Abs,
+        };
+        // The literal and its `(`.
+        self.pos = m.operand.1;
+        self.enter()?;
+        self.ows();
+        if self.peek() == Some(')') {
+            return Err(Error::syntax(
+                "a function without an argument (Section 5.4)",
+            ));
+        }
+        let exact = std::mem::replace(&mut self.exact, function.rounds());
+        let argument = self.expression();
+        self.exact = exact;
+        let argument = argument?;
+        self.ows();
+        if !self.eat(")") {
+            return Err(match self.peek() {
+                None => Error::syntax("an unclosed function (Section 5.4)"),
+                _ => self.unexpected(),
+            });
+        }
+        self.depth -= 1;
+        Ok(Expr::Function {
+            function,
+            argument: Box::new(argument),
+        })
+    }
+
     fn enter(&mut self) -> Result<(), Error> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
@@ -609,13 +667,13 @@ impl Parser {
         Ok(())
     }
 
-    /// `pool-group` (Section 8.10).
+    /// `pool-group` (Section 5.5).
     fn pool_group(&mut self) -> Result<Expr, Error> {
         self.pos += 1;
         self.enter()?;
         self.ows();
         if self.peek() == Some('}') {
-            return Err(Error::syntax("an empty pool group (Section 8.10)"));
+            return Err(Error::syntax("an empty pool group (Section 5.5)"));
         }
         let mut members = vec![self.expression()?];
         loop {
@@ -659,21 +717,31 @@ impl Parser {
             ) || (m.token.rule == Rule::AltCount && m.operand.0 < m.operand.1);
             if !allowed {
                 return Err(Error::invalid(format!(
-                    "a pool group takes only Keep, Drop and Count, not {} (Section 8.10)",
+                    "a pool group takes only Keep, Drop and Count, not {} (Section 5.5)",
                     m.token.feature
                 )));
+            }
+            let counts = matches!(
+                m.token.rule,
+                Rule::ModCount | Rule::AltCount | Rule::AltTarget
+            );
+            if members.len() == 1 && !counts {
+                return Err(Error::invalid(
+                    "a pool group of one member takes no Keep or Drop (Section 5.5)",
+                ));
             }
             if modifiers
                 .iter()
                 .any(|x: &Modifier| x.kind() == crate::ModifierKind::Count)
             {
                 return Err(Error::invalid(
-                    "nothing may follow a pool group's Count (Section 8.10)",
+                    "nothing may follow a pool group's Count (Section 5.5)",
                 ));
             }
+            self.no_weight_after(m)?;
             self.commit(m)?;
             let modifier = match m.token.rule {
-                Rule::ModCount => Modifier::Count(self.operand(m, Self::condition_block)?),
+                Rule::ModCount => self.operand(m, Self::count_block)?,
                 Rule::AltCount => Modifier::Count(vec![self.operand(m, Self::condition)?]),
                 Rule::AltTarget => Modifier::Count(vec![self.target(m)?]),
                 _ => self
@@ -695,7 +763,7 @@ impl Parser {
         Ok(Expr::Group(group))
     }
 
-    // ---- Die expressions (Sections 4 to 6) --------------------------------
+    // ---- Die expressions (Sections 6 to 6) --------------------------------
 
     /// A die core here (P4), or `None` when the input is not one.
     fn die_core(&mut self) -> Result<Option<Die>, Error> {
@@ -711,7 +779,7 @@ impl Parser {
         } else {
             if self.chars[start] == '0' {
                 return Err(Error::invalid(
-                    "a quantity must be a positive integer without a leading zero (Section 8.4)",
+                    "a quantity must be a positive integer without a leading zero (Section 5.1)",
                 ));
             }
             let save = self.pos;
@@ -739,10 +807,6 @@ impl Parser {
                     faces: self.faces()?,
                 }
             }
-            Rule::GeometricDie => Die::Geometric {
-                quantity,
-                sides: self.sides()?,
-            },
             Rule::DrawDie => Die::Draw {
                 quantity,
                 sides: self.sides()?,
@@ -779,7 +843,7 @@ impl Parser {
         Ok(sides)
     }
 
-    /// The faces of `d{...}`, after the `{` (Sections 4.2, 8, 8.2).
+    /// The faces of `d{...}`, after the `{` (Sections 6.2, 4.1, 4.3).
     fn faces(&mut self) -> Result<CustomFaces, Error> {
         let mut faces = Vec::new();
         let mut current = String::new();
@@ -828,7 +892,7 @@ impl Parser {
             annotation: None,
         };
         let mut pending = Pending::default();
-        // Whether the last token was an explosion that ends without braces (8.9).
+        // Whether the last token was an explosion that ends without braces (9).
         let mut braceless_explosion = false;
         loop {
             if self.peek() == Some('[') {
@@ -855,22 +919,23 @@ impl Parser {
             ) else {
                 if self.at("c") && rule != Rule::CoinDie && !self.at("c{") {
                     return Err(Error::invalid(
-                        "a call (`c`) is only for coins (Section 4.5.4)",
+                        "a call (`c`) is only for coins (Section 6.7)",
                     ));
                 }
                 break;
             };
             if matches!(m.token.rule, Rule::AltX | Rule::AltXLimit) && self.misplaced_repeat(m) {
                 return Err(Error::invalid(
-                    "a repeat comes after the annotation (Section 8.8)",
+                    "a repeat comes after the annotation (Section 5.7)",
                 ));
             }
             if m.token.rule == Rule::AltTarget && braceless_explosion {
                 return Err(Error::invalid(
                     "a condition straight after an explosion without braces could be either's: \
-                     put the explosion's in braces, or write #{...} for a Count (Section 8.9)",
+                     put the explosion's in braces, or write #{...} for a Count (Section 9)",
                 ));
             }
+            self.no_weight_after(m)?;
             braceless_explosion = EXPLOSIONS.contains(&m.token.feature)
                 && m.operand.1 > 0
                 && self.chars.get(m.operand.1 - 1) != Some(&'}');
@@ -883,7 +948,7 @@ impl Parser {
         }
         Self::settle(&mut expression, pending)?;
         check_expression(&expression)?;
-        // A flag written twice is the same flag, run once where first written (6.9).
+        // A flag written twice is the same flag, run once where first written (8.3).
         let mut seen: Vec<Modifier> = Vec::new();
         expression.modifiers.retain(|m| {
             if is_flag(m) && seen.contains(m) {
@@ -896,7 +961,7 @@ impl Parser {
     }
 
     /// Whether an `x` and digits is followed only by an annotation, then the end or
-    /// repeats: a misplaced repeat (Section 8.8, P9).
+    /// repeats: a misplaced repeat (Section 5.7, P9).
     fn misplaced_repeat(&self, m: Match) -> bool {
         let (start, end) = m.operand;
         if start == end || !self.chars[start..end].iter().all(char::is_ascii_digit) {
@@ -938,7 +1003,7 @@ impl Parser {
         Ok(text)
     }
 
-    /// Gives each number's annotation to the die expression before it (Section 6.8.2).
+    /// Gives each number's annotation to the die expression before it (Section 5.6).
     fn place_number_annotations(&mut self, e: &mut Expr) -> Result<(), Error> {
         let mut annotations = std::mem::take(&mut self.number_annotations);
         let mut index = 0;
@@ -973,6 +1038,50 @@ impl Parser {
         Ok(conditions)
     }
 
+    /// `cs>=7*2` and `4d6>=4*2` write a weight outside Count's braces, which no
+    /// spelling takes (Section 8.8.1); after any other spelling `*` multiplies.
+    fn no_weight_after(&self, m: Match) -> Result<(), Error> {
+        let (start, end) = m.operand;
+        let counted = matches!(m.token.rule, Rule::AltCount | Rule::AltTarget);
+        if counted
+            && (start < end || m.token.rule == Rule::AltTarget)
+            && self.chars.get(end) == Some(&'*')
+        {
+            return Err(Error::invalid(
+                "a weight is written only inside Count's braces, as `#{...*W}` (Section 8.8.1)",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Count's `#{...}`, whose conditions may carry weights (Section 8.8.1).
+    fn count_block(&mut self) -> Result<Modifier, Error> {
+        if !self.eat("{") {
+            return Err(self.unexpected());
+        }
+        let mut weighted = Vec::new();
+        loop {
+            let c = self.condition()?;
+            let w = if self.eat("*") { self.digits()? } else { 1 };
+            if w == 0 {
+                return Err(Error::invalid("a weight of 0 (Section 8.8.1)"));
+            }
+            weighted.push((c, w));
+            if !self.eat(",") {
+                break;
+            }
+        }
+        if !self.eat("}") {
+            return Err(self.unexpected());
+        }
+        // A weight of 1 counts as no weight.
+        Ok(if weighted.iter().all(|&(_, w)| w == 1) {
+            Modifier::Count(weighted.into_iter().map(|(c, _)| c).collect())
+        } else {
+            Modifier::WeightedCount(weighted)
+        })
+    }
+
     fn op(&mut self) -> Op {
         if self.eat(">=") {
             Op::Ge
@@ -989,7 +1098,7 @@ impl Parser {
         }
     }
 
-    /// An `alt-target`'s condition: its literal is the operator (Section 8.9).
+    /// An `alt-target`'s condition: its literal is the operator (Section 9).
     fn target(&mut self, m: Match) -> Result<Condition, Error> {
         let op = match m.literal {
             ">=" => Op::Ge,
@@ -1114,7 +1223,7 @@ impl Parser {
             Rule::ModKeep => Modifier::Keep(self.operand(m, |p| p.count(1))?),
             Rule::ModKeepLowest => Modifier::KeepLowest(self.operand(m, |p| p.count(1))?),
             Rule::ModKeepMiddle => Modifier::KeepMiddle(self.operand(m, |p| p.count(1))?),
-            Rule::ModCount => Modifier::Count(self.operand(m, Self::condition_block)?),
+            Rule::ModCount => self.operand(m, Self::count_block)?,
             Rule::ModCountSuccesses => self.operand(m, |p| {
                 p.pos += 1;
                 let at_least = p.digits()?;
@@ -1163,7 +1272,7 @@ impl Parser {
                     Modifier::Sort(SortOrder::Descending)
                 }
             }
-            // Alternative spellings (Section 8.9).
+            // Alternative spellings (Section 9).
             Rule::AltDrop => {
                 let n = self.operand(m, |p| p.count(1))?;
                 if m.literal == "dh" || m.literal == "ph" {
@@ -1295,9 +1404,9 @@ impl Parser {
         }
     }
 
-    /// `min` and `max` together are one Cap, in either order (Section 8.9).
+    /// `min` and `max` together are one Cap, in either order (Section 9).
     /// `written` holds the modifiers read so far: a pool-phase modifier between `min`
-    /// and `max` would split the one Cap they make (Section 6.9, split repeats).
+    /// and `max` would split the one Cap they make (Section 8.3, split repeats).
     fn clamp(
         at: usize,
         pending: &mut Pending,
@@ -1312,7 +1421,7 @@ impl Parser {
             Some((first, conditions)) if conditions.len() == 1 && conditions[0].op != c.op => {
                 if let Some(between) = written[*first + 1..].iter().find(|m| pool_phase(m)) {
                     return Err(Error::invalid(format!(
-                        "{} between `min` and `max`, which make one Cap (Section 6.9)",
+                        "{} between `min` and `max`, which make one Cap (Section 8.3)",
                         between.kind().name()
                     )));
                 }
@@ -1367,7 +1476,7 @@ impl Parser {
         };
         let (Some(at_least), Some(botch)) = (at_least, botch) else {
             return Err(Error::invalid(
-                "`df` pairs only with an at-or-above `cs` and an at-or-below `df` (Section 8.9)",
+                "`df` pairs only with an at-or-above `cs` and an at-or-below `df` (Section 9)",
             ));
         };
         expression.modifiers[index] = Modifier::CountSuccesses {
@@ -1387,7 +1496,7 @@ fn walk_dice(
     match e {
         Expr::Dice(d) => f(d),
         Expr::Number(_) => Ok(()),
-        Expr::Paren(e) | Expr::Negate(e) | Expr::MultiplyTotal { inner: e, .. } => walk_dice(e, f),
+        Expr::Paren(e) | Expr::Negate(e) | Expr::Function { argument: e, .. } => walk_dice(e, f),
         Expr::Group(g) => g.members.iter_mut().try_for_each(|m| walk_dice(m, f)),
         Expr::Binary { left, right, .. } => {
             walk_dice(left, f)?;
@@ -1396,8 +1505,8 @@ fn walk_dice(
     }
 }
 
-/// An `x` with an exact face names a face from 1 to S (Section 8.9).
-/// Features whose condition a bare comparison straight after them could be (Section 8.9).
+/// An `x` with an exact face names a face from 1 to S (Section 9).
+/// Features whose condition a bare comparison straight after them could be (Section 9).
 const EXPLOSIONS: [&str; 7] = [
     "Explode",
     "Explode Once",
@@ -1412,21 +1521,21 @@ fn exact_face(die: &Die, c: Condition) -> Result<(), Error> {
     if !matches!(c.op, Op::Bare | Op::Eq) {
         return Ok(());
     }
-    // Only a die of S sides numbered 1 to S has the range to check (Section 8.9).
+    // Only a die of S sides numbered 1 to S has the range to check (Section 9).
     let Some(sides) = die.numbered_sides() else {
         return Ok(());
     };
     if c.value < 1 || c.value > sides {
         return Err(Error::invalid(format!(
-            "an explosion on {} names no face of a {sides}-sided die (Section 8.9)",
+            "an explosion on {} names no face of a {sides}-sided die (Section 9)",
             c.value
         )));
     }
     Ok(())
 }
 
-/// The rules of a pool group (Section 8.10, P5, P8). Its members are its dice for
-/// Keep and Drop, so the die-expression rules of Sections 6.5.4 and 6.9 apply to them.
+/// The rules of a pool group (Section 5.5, P5, P8). Its members are its dice for
+/// Keep and Drop, so the die-expression rules of Sections 8.6.1 and 8.3 apply to them.
 fn check_group(g: &PoolGroup) -> Result<(), Error> {
     let members = g.members.len() as u64;
     let counts = g
@@ -1490,7 +1599,7 @@ enum Target {
     Highest,
 }
 
-/// The target an alternative spelling with no condition takes from the die (Section 8.9).
+/// The target an alternative spelling with no condition takes from the die (Section 9).
 fn target(die: &Die, target: Target) -> Result<Condition, Error> {
     let Some(sides) = die.numbered_sides() else {
         return Err(Error::invalid(
@@ -1528,7 +1637,7 @@ fn parity(die: &Die, rest: u64) -> Result<Vec<Condition>, Error> {
         .collect())
 }
 
-/// A face that is an integer, optionally negative (Section 4.2).
+/// A face that is an integer, optionally negative (Section 6.2).
 fn integer_face(face: &str) -> Option<i64> {
     let digits = face.strip_prefix('-').unwrap_or(face);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -1541,7 +1650,7 @@ fn integer_face(face: &str) -> Option<i64> {
 pub(crate) fn face_values(die: &Die) -> Option<Vec<i64>> {
     let range = |low: i64, high: i64| Some((low..=high).collect());
     match die {
-        Die::Standard { sides, .. } | Die::Geometric { sides, .. } | Die::Draw { sides, .. } => {
+        Die::Standard { sides, .. } | Die::Draw { sides, .. } => {
             range(1, i64::try_from(*sides).ok()?)
         }
         Die::Percentile { .. } => range(1, 100),
@@ -1566,10 +1675,9 @@ pub(crate) fn face_values(die: &Die) -> Option<Vec<i64>> {
 
 fn distinct_faces(die: &Die) -> Option<u64> {
     match die {
-        Die::Standard { sides, .. }
-        | Die::Geometric { sides, .. }
-        | Die::Draw { sides, .. }
-        | Die::ZeroBias { sides, .. } => Some(*sides),
+        Die::Standard { sides, .. } | Die::Draw { sides, .. } | Die::ZeroBias { sides, .. } => {
+            Some(*sides)
+        }
         Die::Percentile { .. } => Some(100),
         Die::Coin { .. } => Some(2),
         Die::Fate { extent, .. } => Some(2 * u64::from(*extent) + 1),
@@ -1577,7 +1685,7 @@ fn distinct_faces(die: &Die) -> Option<u64> {
     }
 }
 
-/// A modifier's identity for the repeat rules of Section 6.9 (P6).
+/// A modifier's identity for the repeat rules of Section 8.3 (P6).
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum Family {
     MarginOfSuccess,
@@ -1599,7 +1707,7 @@ fn family(m: &Modifier) -> Family {
         }
         Modifier::Explode(_) => Family::Explode,
         Modifier::KeepLowest(_) => Family::Other(K::Keep),
-        // Reroll Once is Reroll (6.7.3): one Reroll per die expression.
+        // Reroll Once is Reroll (8.5.2): one Reroll per die expression.
         Modifier::RerollOnce(_) => Family::Other(K::Reroll),
         Modifier::CountSuccesses { .. }
         | Modifier::CountFailures(_)
@@ -1609,7 +1717,7 @@ fn family(m: &Modifier) -> Family {
     }
 }
 
-/// A flag with no operand, which may be written twice to the same effect (Section 6.9).
+/// A flag with no operand, which may be written twice to the same effect (Section 8.3).
 fn is_flag(m: &Modifier) -> bool {
     matches!(
         m,
@@ -1648,7 +1756,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
     let mods = &e.modifiers;
     let quantity = e.die.quantity();
 
-    // String faces: what a modifier does to them is implementation-defined (4.2); this crate takes none.
+    // String faces: what a modifier does to them is implementation-defined (6.2); this crate takes none.
     if matches!(
         e.die,
         Die::Custom {
@@ -1661,19 +1769,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
             "a die with string faces takes no modifier in this implementation",
         ));
     }
-    // A geometric die takes only Scale modifiers (4.3).
-    if matches!(e.die, Die::Geometric { .. }) {
-        if let Some(m) = mods
-            .iter()
-            .find(|m| m.kind().verb() != Some(crate::classify::Verb::Scale))
-        {
-            return Err(Error::invalid(format!(
-                "a geometric die takes only Scale modifiers, not {}",
-                m.kind().name()
-            )));
-        }
-    }
-    // A maximum-face trigger needs faces 1 to S (4.6).
+    // A maximum-face trigger needs faces 1 to S (6.8).
     if e.die.numbered_sides().is_none() {
         let maximum = mods.iter().any(|m| {
             matches!(
@@ -1698,7 +1794,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
             ));
         }
     }
-    // An exact Reroll value must be a face (6.5.2).
+    // An exact Reroll value must be a face (8.5.1).
     if let Some(faces) = face_values(&e.die) {
         for m in mods {
             if let Modifier::Reroll { conditions, .. } | Modifier::RerollOnce(conditions) = m {
@@ -1716,7 +1812,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
         }
     }
 
-    // Count: one per die expression, no Margin of Success before it, no overlap (6.6.2, 6.9).
+    // Count: one per die expression, no Margin of Success before it, no overlap (8.8.1, 8.3).
     let counts: Vec<usize> = mods
         .iter()
         .enumerate()
@@ -1749,7 +1845,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
         check_count(&count_conditions(&mods[at]))?;
     }
 
-    // Keep (6.7.1) and Keep + Keep (6.9).
+    // Keep (8.6.2) and Keep + Keep (8.3).
     let keeps: Vec<(usize, u64)> = mods
         .iter()
         .enumerate()
@@ -1772,7 +1868,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
             )));
         }
     }
-    // Positional drops: fewer than the quantity, and fewer than a Keep written before them (6.5.4).
+    // Positional drops: fewer than the quantity, and fewer than a Keep written before them (8.6.1).
     let positional = |m: &Modifier| match m {
         Modifier::DropLowest(n) | Modifier::DropHighest(n) => Some(*n),
         Modifier::KeepMiddle(n) => Some(n.saturating_mul(2)),
@@ -1798,7 +1894,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
             )));
         }
     }
-    // A conditional Drop comes before any positional one (6.5.4).
+    // A conditional Drop comes before any positional one (8.6.1).
     if let Some(first) = mods.iter().position(|m| positional(m).is_some()) {
         if mods[first..]
             .iter()
@@ -1809,7 +1905,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
             ));
         }
     }
-    // Wild Die before any Drop or Keep (6.5.10, 6.9).
+    // Wild Die before any Drop or Keep (8.7.9, 8.3).
     if let Some(first) = mods
         .iter()
         .position(|m| matches!(m.kind(), K::Drop | K::Keep | K::KeepMiddle))
@@ -1818,7 +1914,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
             return Err(Error::invalid("Wild Die must come before any Drop or Keep"));
         }
     }
-    // Unique needs as many distinct faces as dice (6.5.3).
+    // Unique needs as many distinct faces as dice (8.5.3).
     for m in mods {
         if let Modifier::Unique(exempt) = m {
             if let (Some(distinct), Some(faces)) = (distinct_faces(&e.die), face_values(&e.die)) {
@@ -1835,7 +1931,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
     }
 
     // L, H, D{} and Keep Middle are all Drop, and its repeats merge, so nothing else
-    // of the pool phase may come between them (6.9). A Keep runs where written.
+    // of the pool phase may come between them (8.3). A Keep runs where written.
     let drops: Vec<usize> = mods
         .iter()
         .enumerate()
@@ -1854,7 +1950,7 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
         }
     }
 
-    // Repeated and split modifiers (6.9, P6).
+    // Repeated and split modifiers (8.3, P6).
     for (i, m) in mods.iter().enumerate() {
         let f = family(m);
         let Some(j) = mods[i + 1..]
@@ -1887,10 +1983,11 @@ fn check_expression(e: &DieExpression) -> Result<(), Error> {
     Ok(())
 }
 
-/// A Count-family modifier's conditions, de-aliased (6.7.7, 6.7.8).
+/// A Count-family modifier's conditions, de-aliased (8.8.2, 8.8.3).
 pub(crate) fn count_conditions(m: &Modifier) -> Vec<Condition> {
     match m {
         Modifier::Count(c) => c.clone(),
+        Modifier::WeightedCount(c) => c.iter().map(|&(c, _)| c).collect(),
         Modifier::CountSuccesses { at_least, botch } => {
             let mut c = vec![Condition {
                 op: Op::Ge,
@@ -1912,7 +2009,7 @@ pub(crate) fn count_conditions(m: &Modifier) -> Vec<Condition> {
     }
 }
 
-/// In deduct mode no value can be both a success and a failure (6.6.2).
+/// In deduct mode no value can be both a success and a failure (8.8.1).
 fn check_count(conditions: &[Condition]) -> Result<(), Error> {
     let value = |c: &Condition| i128::from(c.value);
     let upper = conditions
@@ -1957,12 +2054,12 @@ fn check_count(conditions: &[Condition]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Rules across the whole notation (Sections 8.7, 9.4).
+/// Rules across the whole notation (Sections 5.3, 10.3).
 fn check_notation(n: &Notation, limits: Limits) -> Result<(), Error> {
     let dice = n.dice();
     if dice.is_empty() {
         return Err(Error::invalid(
-            "a notation holds at least one die (Section 8.7)",
+            "a notation holds at least one die (Section 5.3)",
         ));
     }
     let strings = dice.iter().any(|e| {
@@ -1976,7 +2073,7 @@ fn check_notation(n: &Notation, limits: Limits) -> Result<(), Error> {
     });
     if strings && (!matches!(n.expression(), Expr::Dice(_)) || !n.repeats().is_empty()) {
         return Err(Error::invalid(
-            "a die with string faces has no total, so nothing else may join it (Section 8.7)",
+            "a die with string faces has no total, so nothing else may join it (Section 5.3)",
         ));
     }
     let evaluations = n

@@ -16,7 +16,7 @@ env:
   # The @randsum/notation-spec package spec/ is synced from and conformance runs against.
   # scripts/sync-spec.sh reads it here, and tests/versions.rs checks spec/SOURCE, README.md
   # and AGENTS.md against it.
-  NOTATION_SPEC: 0.10.3
+  NOTATION_SPEC: 0.12.0
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -40,7 +40,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
 
   conformance:
-    # The specification's own runner, against this crate's adapter (spec Section 11.3.1).
+    # The specification's own runner, against this crate's adapter (RDN Conformance Section C5).
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -55,7 +55,7 @@ jobs:
         with:
           node-version: 22
       - run: cargo build --release --features adapter
-      - run: npx --yes "@randsum/notation-spec@$NOTATION_SPEC" --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
+      - run: npx --yes "@randsum/notation-spec@$NOTATION_SPEC" --level 4 --require-claims --descriptions --seeded --spellings foundry,roll20,d20,rpg-dice-roller -- target/release/rdn-adapter
 
   spec-sync:
     # spec/ is exactly the pinned package's files: nobody edited the copy.
@@ -121,7 +121,7 @@ jobs:
         with:
           node-version: 22
       - run: cargo build --release --features adapter
-      - run: npx --yes @randsum/notation-spec@latest --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
+      - run: npx --yes @randsum/notation-spec@latest --level 4 --require-claims --descriptions --seeded --spellings foundry,roll20,d20,rpg-dice-roller -- target/release/rdn-adapter
       - name: Report a red run
         if: failure() && github.event_name == 'schedule'
         env:

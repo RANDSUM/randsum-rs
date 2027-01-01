@@ -1,11 +1,11 @@
-//! Rolling a parsed notation (Sections 6 and 9).
+//! Rolling a parsed notation (Sections 8 and 10).
 
 use crate::classify::{ModifierKind, Stage};
 use crate::describe;
 use crate::error::Error;
 use crate::model::{
-    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
-    PoolGroup, SortOrder,
+    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Function, Modifier,
+    Notation, Op, PoolGroup, SortOrder,
 };
 use crate::parse::{STANDARD_SIZES, count_conditions};
 use crate::random::{DieSource, DrawPass, Faces};
@@ -29,11 +29,11 @@ pub struct ExpressionRoll {
     /// Its annotation.
     pub annotation: Option<String>,
     /// What each modifier did: the dice as rolled, then one step per modifier,
-    /// in the order they ran (Section 10.9.1).
+    /// in the order they ran (RDN Conformance Section C3.1).
     pub steps: Vec<Step>,
 }
 
-/// One step over a pool: the dice as rolled, or what one modifier left (Section 10.9.1).
+/// One step over a pool: the dice as rolled, or what one modifier left (RDN Conformance Section C3.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     /// The modifier that ran; `None` on the first step.
@@ -47,20 +47,158 @@ pub struct Step {
     /// Count Failures, Subtract Failures, Deduct Failures, Margin of Success and
     /// Margin Below.
     pub total: Option<i64>,
-    /// What the step did, in the sentence Table 10.3 gives for it (Section 10.9.2).
+    /// What the step did, in the sentence RDN Conformance Section C3.2 gives for it.
     pub description: String,
 }
 
-/// One node of the expression, with the value it produced (Section 10.9.1, Table 10.2).
+/// A value within `floor`, `ceil` or `round` that is not an integer (Section 5.4):
+/// in lowest terms, with a positive denominator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fraction {
+    /// The numerator.
+    pub numerator: i64,
+    /// The denominator, 2 or more.
+    pub denominator: i64,
+}
+
+/// One node of the expression, with the value it produced (Section C3.1 of RDN Conformance).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
     /// What the node is.
     pub kind: NodeKind,
-    /// Its value; `None` for string faces.
+    /// Its value when it is an integer; `None` for string faces and for a fraction.
     pub value: Option<i64>,
+    /// Its value when it is a fraction, which only the argument of `floor`,
+    /// `ceil` or `round` can hold (Section 5.4).
+    pub fraction: Option<Fraction>,
 }
 
-/// The kinds of expression node (Table 10.2).
+impl Node {
+    fn new(kind: NodeKind, value: Option<i64>) -> Self {
+        Node {
+            kind,
+            value,
+            fraction: None,
+        }
+    }
+
+    /// The node's value as a ratio, or `None` for string faces.
+    fn ratio(&self) -> Option<(i128, i128)> {
+        match (self.value, self.fraction) {
+            (Some(v), _) => Some((i128::from(v), 1)),
+            (None, Some(f)) => Some((i128::from(f.numerator), i128::from(f.denominator))),
+            (None, None) => None,
+        }
+    }
+
+    /// A node of the ratio `r`, in lowest terms.
+    fn of_ratio(kind: NodeKind, r: Option<(i128, i128)>) -> Result<Self, Error> {
+        let Some((n, d)) = r else {
+            return Ok(Node::new(kind, None));
+        };
+        let g = gcd(n.unsigned_abs(), d.unsigned_abs()).max(1);
+        let g = i128::try_from(g).map_err(|_| overflow())?;
+        let (mut n, mut d) = (n / g, d / g);
+        if d < 0 {
+            n = n.checked_neg().ok_or_else(overflow)?;
+            d = d.checked_neg().ok_or_else(overflow)?;
+        }
+        let n = i64::try_from(n).map_err(|_| overflow())?;
+        if d == 1 {
+            return Ok(Node::new(kind, Some(n)));
+        }
+        Ok(Node {
+            kind,
+            value: None,
+            fraction: Some(Fraction {
+                numerator: n,
+                denominator: i64::try_from(d).map_err(|_| overflow())?,
+            }),
+        })
+    }
+}
+
+fn gcd(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+/// `x op y` on exact ratios, each a numerator and a denominator (Sections 5.3 and 5.4).
+fn operate(op: BinaryOp, x: (i128, i128), y: (i128, i128)) -> Result<(i128, i128), Error> {
+    let mul = |p: i128, q: i128| p.checked_mul(q).ok_or_else(overflow);
+    let ((xn, xd), (yn, yd)) = (x, y);
+    if matches!(
+        op,
+        BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::ExactDivide
+    ) && yn == 0
+    {
+        return Err(Error::evaluation(
+            "a divisor that evaluates to 0 (Section 10.4)",
+        ));
+    }
+    // x / y as one fraction, for the three divisions.
+    let (over_n, over_d) = (mul(xn, yd)?, mul(xd, yn)?);
+    Ok(match op {
+        BinaryOp::Add => (
+            mul(xn, yd)?
+                .checked_add(mul(yn, xd)?)
+                .ok_or_else(overflow)?,
+            mul(xd, yd)?,
+        ),
+        BinaryOp::Subtract => (
+            mul(xn, yd)?
+                .checked_sub(mul(yn, xd)?)
+                .ok_or_else(overflow)?,
+            mul(xd, yd)?,
+        ),
+        BinaryOp::Multiply => (mul(xn, yn)?, mul(xd, yd)?),
+        BinaryOp::ExactDivide => (over_n, over_d),
+        // Truncating toward zero, as Rust's integer division does.
+        BinaryOp::Divide => (over_n.checked_div(over_d).ok_or_else(overflow)?, 1),
+        // x - y * trunc(x / y).
+        BinaryOp::Remainder => {
+            let quotient = over_n.checked_div(over_d).ok_or_else(overflow)?;
+            (
+                mul(xn, yd)?
+                    .checked_sub(mul(mul(quotient, yn)?, xd)?)
+                    .ok_or_else(overflow)?,
+                mul(xd, yd)?,
+            )
+        }
+    })
+}
+
+/// A function of Section 5.4 applied to `n/d`.
+fn apply(function: Function, (n, d): (i128, i128)) -> Result<i128, Error> {
+    let (n, d) = if d < 0 {
+        (
+            n.checked_neg().ok_or_else(overflow)?,
+            d.checked_neg().ok_or_else(overflow)?,
+        )
+    } else {
+        (n, d)
+    };
+    Ok(match function {
+        Function::Floor => n.div_euclid(d),
+        Function::Ceil => -(n.checked_neg().ok_or_else(overflow)?.div_euclid(d)),
+        // Halfway rounds away from zero.
+        Function::Round => {
+            let half_up = n
+                .unsigned_abs()
+                .checked_mul(2)
+                .and_then(|x| x.checked_add(d.unsigned_abs()))
+                .ok_or_else(overflow)?
+                / (d.unsigned_abs() * 2);
+            let r = i128::try_from(half_up).map_err(|_| overflow())?;
+            if n < 0 { -r } else { r }
+        }
+        Function::Abs => n.checked_abs().ok_or_else(overflow)? / d,
+    })
+}
+
+/// The kinds of expression node (RDN Conformance Table C1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NodeKind {
@@ -72,7 +210,7 @@ pub enum NodeKind {
     Negate(Box<Node>),
     /// Parentheses.
     Parenthesis(Box<Node>),
-    /// `+`, `-`, `*`, `//` or `%`.
+    /// `+`, `-`, `*`, `//`, `%`, or `/` within a rounding function.
     Operation {
         /// The operator.
         operator: BinaryOp,
@@ -81,11 +219,11 @@ pub enum NodeKind {
         /// Its right operand.
         right: Box<Node>,
     },
-    /// `**N`.
-    MultiplyTotal {
-        /// N.
-        factor: u64,
-        /// What it multiplies.
+    /// `floor(...)`, `ceil(...)`, `round(...)` or `abs(...)`.
+    Function {
+        /// The function.
+        function: Function,
+        /// Its argument.
         operand: Box<Node>,
     },
     /// A pool group.
@@ -105,11 +243,11 @@ pub struct Evaluation {
     /// The value of the whole expression; `None` for string faces.
     pub total: Option<i64>,
     /// The expression, each node with its value: with `expressions`, the roll
-    /// record of Section 10.9.1.
+    /// record of RDN Conformance Section C3.1.
     pub expression: Node,
 }
 
-/// The result of a roll: one evaluation, or one per repeat, in order (Section 6.8.3).
+/// The result of a roll: one evaluation, or one per repeat, in order (Section 5.7).
 /// No combined total of a repeat is defined.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Roll {
@@ -127,23 +265,22 @@ impl Roll {
     }
 }
 
-/// The safety limits of Section 9. Each can be changed, none removed.
+/// The safety limits of Section 10. Each can be changed, none removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub(crate) explosions: u64,
     pub(crate) rerolls: u64,
-    pub(crate) geometric: u64,
     pub(crate) die_rolls: u64,
     pub(crate) quantity: u64,
     pub(crate) sides: u64,
 }
 
 impl Limits {
-    /// The bound no die-roll limit may pass (Section 9.4).
+    /// The bound no die-roll limit may pass (Section 10.3).
     pub const MAX_DIE_ROLLS: u64 = 10_000_000;
 
     /// New dice per die for Explode, rolls per die for Compound, Penetrate and Wild Die,
-    /// and rolls past the sequence for Explode Sequence (Section 9.1). Default 1000.
+    /// and rolls past the sequence for Explode Sequence (Section 10.1). Default 1000.
     #[must_use]
     pub fn explosions(self, n: u64) -> Self {
         Limits {
@@ -152,22 +289,13 @@ impl Limits {
         }
     }
 
-    /// Reroll attempts per die, for Reroll and Unique (Section 9.3). Default 99.
+    /// Reroll attempts per die, for Reroll and Unique (Section 10.2). Default 99.
     #[must_use]
     pub fn rerolls(self, n: u64) -> Self {
         Limits { rerolls: n, ..self }
     }
 
-    /// Iterations of a geometric die (Section 9.2). Default 1000.
-    #[must_use]
-    pub fn geometric(self, n: u64) -> Self {
-        Limits {
-            geometric: n,
-            ..self
-        }
-    }
-
-    /// The most die rolls one notation may cause (Section 9.4). Default 1,000,000.
+    /// The most die rolls one notation may cause (Section 10.3). Default 1,000,000.
     ///
     /// # Errors
     /// When `n` is above [`Limits::MAX_DIE_ROLLS`].
@@ -205,7 +333,6 @@ impl Default for Limits {
         Limits {
             explosions: 1000,
             rerolls: 99,
-            geometric: 1000,
             die_rolls: 1_000_000,
             quantity: 10_000,
             sides: 1_000_000,
@@ -240,7 +367,7 @@ fn overflow() -> Error {
     Error::evaluation("a value passed the range of a 64-bit integer")
 }
 
-/// Whether `value` matches `c`; a bare operand matches exactly (Section 5.3, but Cap).
+/// Whether `value` matches `c`; a bare operand matches exactly (Section 7.3, but Cap).
 fn matches(c: &Condition, value: i64) -> bool {
     let n = i128::from(c.value);
     let v = i128::from(value);
@@ -279,81 +406,64 @@ struct Roller<'a> {
 }
 
 impl Roller<'_> {
-    /// The node of `e` with its value, its operands taken in written order (Section 8.7).
+    /// The node of `e` with its value, its operands taken in written order (Section 5.3).
     fn value(&mut self, e: &Expr, out: &mut Vec<ExpressionRoll>) -> Result<Node, Error> {
-        let node = |kind, value| Node { kind, value };
         Ok(match e {
             Expr::Dice(d) => {
                 let roll = self.expression(d)?;
                 let total = roll.total;
                 out.push(roll);
-                node(NodeKind::Dice(out.len() - 1), total)
+                Node::new(NodeKind::Dice(out.len() - 1), total)
             }
-            Expr::Number(n) => node(NodeKind::Number, Some(to_i64(*n)?)),
+            Expr::Number(n) => Node::new(NodeKind::Number, Some(to_i64(*n)?)),
             Expr::Paren(inner) => {
                 let inner = self.value(inner, out)?;
-                let v = inner.value;
-                node(NodeKind::Parenthesis(Box::new(inner)), v)
+                let r = inner.ratio();
+                Node::of_ratio(NodeKind::Parenthesis(Box::new(inner)), r)?
             }
             Expr::Negate(inner) => {
                 let inner = self.value(inner, out)?;
-                let v = match inner.value {
-                    Some(v) => Some(v.checked_neg().ok_or_else(overflow)?),
+                let r = match inner.ratio() {
+                    Some((n, d)) => Some((n.checked_neg().ok_or_else(overflow)?, d)),
                     None => None,
                 };
-                node(NodeKind::Negate(Box::new(inner)), v)
+                Node::of_ratio(NodeKind::Negate(Box::new(inner)), r)?
             }
-            Expr::MultiplyTotal { inner, factor } => {
-                let inner = self.value(inner, out)?;
-                let v = match inner.value {
-                    Some(v) => Some(v.checked_mul(to_i64(*factor)?).ok_or_else(overflow)?),
+            Expr::Function { function, argument } => {
+                let inner = self.value(argument, out)?;
+                let r = match inner.ratio() {
+                    Some(r) => Some((apply(*function, r)?, 1)),
                     None => None,
                 };
-                node(
-                    NodeKind::MultiplyTotal {
-                        factor: *factor,
+                Node::of_ratio(
+                    NodeKind::Function {
+                        function: *function,
                         operand: Box::new(inner),
                     },
-                    v,
-                )
+                    r,
+                )?
             }
             Expr::Binary { op, left, right } => {
                 let left = self.value(left, out)?;
                 let right = self.value(right, out)?;
-                let v = match (left.value, right.value) {
-                    (Some(a), Some(b)) => {
-                        if matches!(op, BinaryOp::Divide | BinaryOp::Remainder) && b == 0 {
-                            return Err(Error::evaluation(
-                                "a divisor that evaluates to 0 (Section 9.5)",
-                            ));
-                        }
-                        Some(
-                            match op {
-                                BinaryOp::Add => a.checked_add(b),
-                                BinaryOp::Subtract => a.checked_sub(b),
-                                BinaryOp::Multiply => a.checked_mul(b),
-                                BinaryOp::Divide => a.checked_div(b),
-                                BinaryOp::Remainder => a.checked_rem(b),
-                            }
-                            .ok_or_else(overflow)?,
-                        )
-                    }
+                let r = match (left.ratio(), right.ratio()) {
+                    (Some(a), Some(b)) => Some(operate(*op, a, b)?),
                     _ => None,
                 };
-                node(
+                Node::of_ratio(
                     NodeKind::Operation {
                         operator: *op,
                         left: Box::new(left),
                         right: Box::new(right),
                     },
-                    v,
-                )
+                    r,
+                )?
             }
             Expr::Group(g) => self.group(g, out)?,
         })
     }
 
-    /// A pool group: its members' totals, kept, dropped or counted (Section 8.10).
+    /// A pool group: its members' totals, kept, dropped or counted (Section 5.5).
     fn group(&mut self, g: &PoolGroup, out: &mut Vec<ExpressionRoll>) -> Result<Node, Error> {
         let mut members = Vec::new();
         for m in &g.members {
@@ -364,13 +474,13 @@ impl Roller<'_> {
             .map(|m| m.value)
             .collect::<Option<Vec<i64>>>()
         else {
-            return Ok(Node {
-                kind: NodeKind::Group {
+            return Ok(Node::new(
+                NodeKind::Group {
                     members,
                     steps: Vec::new(),
                 },
-                value: None,
-            });
+                None,
+            ));
         };
         let mut pool = Pool::rolled(totals);
         let mut steps = vec![pool.step(None, None, describe::GROUP_TOTALS.into())];
@@ -381,8 +491,8 @@ impl Roller<'_> {
                 quantity: 1,
                 sides: 1,
             };
-            if let Modifier::Count(conditions) = m {
-                let n = count(conditions, &pool.values).ok_or_else(overflow)?;
+            if let Some(weighted) = counted_conditions(m) {
+                let n = count(&weighted, &pool.values).ok_or_else(overflow)?;
                 counted = Some(n);
                 steps.push(pool.step(Some(m.kind()), Some(n), describe::modifier(m, &unit, true)));
             } else {
@@ -394,10 +504,7 @@ impl Roller<'_> {
             Some(n) => n,
             None => pool.sum()?,
         };
-        Ok(Node {
-            kind: NodeKind::Group { members, steps },
-            value: Some(value),
-        })
+        Ok(Node::new(NodeKind::Group { members, steps }, Some(value)))
     }
 
     fn pick(&mut self, faces: Faces<'_>) -> Result<u64, Error> {
@@ -426,9 +533,7 @@ impl Roller<'_> {
     /// One new value of `die`, as a reroll or explosion rolls it.
     fn one(&mut self, die: &Die) -> Result<i64, Error> {
         match die {
-            Die::Standard { sides, .. }
-            | Die::Geometric { sides, .. }
-            | Die::Draw { sides, .. } => self.range(1, to_i64(*sides)?),
+            Die::Standard { sides, .. } | Die::Draw { sides, .. } => self.range(1, to_i64(*sides)?),
             Die::Percentile { .. } => self.range(1, 100),
             Die::Coin { .. } => self.range(0, 1),
             Die::Fate { extent, .. } => self.range(-i64::from(*extent), i64::from(*extent)),
@@ -447,23 +552,11 @@ impl Roller<'_> {
         }
     }
 
-    /// The initial pool (Section 4).
+    /// The initial pool (Section 6).
     fn initial(&mut self, die: &Die) -> Result<Vec<i64>, Error> {
         let quantity = die.quantity();
         let mut pool = Vec::new();
         match die {
-            Die::Geometric { sides, .. } => {
-                let sides = to_i64(*sides)?;
-                for _ in 0..quantity {
-                    for iteration in 1..=self.limits.geometric {
-                        let v = self.range(1, sides)?;
-                        pool.push(v);
-                        if v < sides || iteration == self.limits.geometric {
-                            break;
-                        }
-                    }
-                }
-            }
             Die::Draw { sides, .. } => {
                 let mut pass = DrawPass::new(*sides);
                 for _ in 0..quantity {
@@ -508,7 +601,7 @@ impl Roller<'_> {
         }
         let mut pool = Pool::rolled(self.initial(&e.die)?);
         let mut steps = vec![pool.step(None, None, describe::rolled(&e.die))];
-        // The pool phase, in written order (Section 6.3).
+        // The pool phase, in written order (Section 8.2).
         for m in e
             .modifiers
             .iter()
@@ -772,7 +865,7 @@ impl Roller<'_> {
     }
 }
 
-/// Removes the `n` lowest (or highest) dice, the earliest of tied dice first (Section 6.5.1).
+/// Removes the `n` lowest (or highest) dice, the earliest of tied dice first (Section 8.1).
 fn drop_by_rank(pool: &mut Pool, n: u64, highest: bool) {
     let values = &pool.values;
     let mut order: Vec<usize> = (0..values.len()).collect();
@@ -861,7 +954,7 @@ impl Pool {
         self.origins.truncate(at);
     }
 
-    /// Sorts the dice, tied dice keeping their order (Section 10.9.1).
+    /// Sorts the dice, tied dice keeping their order (RDN Conformance Section C3.1).
     fn sort(&mut self, descending: bool) {
         let mut order: Vec<usize> = (0..self.values.len()).collect();
         if descending {
@@ -896,10 +989,13 @@ impl std::ops::IndexMut<usize> for Pool {
 
 fn total_modifier(m: &Modifier, pool: &mut Pool, total: i64) -> Result<i64, Error> {
     let t = match m {
-        Modifier::Count(_) | Modifier::CountSuccesses { .. } | Modifier::CountFailures(_) => {
-            count(&count_conditions(m), &pool.values)
+        Modifier::Count(_)
+        | Modifier::WeightedCount(_)
+        | Modifier::CountSuccesses { .. }
+        | Modifier::CountFailures(_) => {
+            count(&counted_conditions(m).unwrap_or_default(), &pool.values)
         }
-        // Each failure counts as its negative value (6.6.7), or as -1 (6.6.8).
+        // Each failure counts as its negative value (8.8.4), or as -1 (8.8.5).
         Modifier::SubtractFailures(c) | Modifier::DeductFailures(c) => {
             let subtract = matches!(m, Modifier::SubtractFailures(_));
             pool.values.iter().try_fold(0i64, |a, &v| {
@@ -922,23 +1018,42 @@ fn total_modifier(m: &Modifier, pool: &mut Pool, total: i64) -> Result<i64, Erro
     t.ok_or_else(overflow)
 }
 
-/// Count, in deduct mode when it has both an upper and a lower condition (Section 6.6.2).
-fn count(conditions: &[Condition], pool: &[i64]) -> Option<i64> {
-    let upper = conditions.iter().any(|c| matches!(c.op, Op::Gt | Op::Ge));
-    let lower = conditions.iter().any(|c| matches!(c.op, Op::Lt | Op::Le));
-    let tally = |f: &dyn Fn(&Condition) -> bool| {
-        pool.iter()
-            .filter(|&&v| conditions.iter().any(|c| f(c) && matches(c, v)))
-            .count()
+/// A Count-family modifier's conditions, each with its weight; `None` for any other.
+fn counted_conditions(m: &Modifier) -> Option<Vec<(Condition, u64)>> {
+    match m {
+        Modifier::WeightedCount(c) => Some(c.clone()),
+        Modifier::Count(_) | Modifier::CountSuccesses { .. } | Modifier::CountFailures(_) => {
+            Some(count_conditions(m).into_iter().map(|c| (c, 1)).collect())
+        }
+        _ => None,
+    }
+}
+
+/// Count, in deduct mode when it has both an upper and a lower condition; a die
+/// counts the largest weight among the conditions it matches (Section 8.8.1).
+fn count(conditions: &[(Condition, u64)], pool: &[i64]) -> Option<i64> {
+    let is_lower = |c: &Condition| matches!(c.op, Op::Lt | Op::Le);
+    let upper = conditions
+        .iter()
+        .any(|(c, _)| matches!(c.op, Op::Gt | Op::Ge));
+    let lower = conditions.iter().any(|(c, _)| is_lower(c));
+    let weight = |v: i64, f: &dyn Fn(&Condition) -> bool| {
+        conditions
+            .iter()
+            .filter(|(c, _)| f(c) && matches(c, v))
+            .map(|&(_, w)| w)
+            .max()
+            .unwrap_or(0)
     };
-    let n = if upper && lower {
-        let successes = tally(&|c| !matches!(c.op, Op::Lt | Op::Le));
-        let failures = tally(&|c| matches!(c.op, Op::Lt | Op::Le));
-        i64::try_from(successes).ok()? - i64::try_from(failures).ok()?
-    } else {
-        i64::try_from(tally(&|_| true)).ok()?
-    };
-    Some(n)
+    pool.iter().try_fold(0i64, |a, &v| {
+        let n = if upper && lower {
+            i64::try_from(weight(v, &|c| !is_lower(c))).ok()?
+                - i64::try_from(weight(v, &is_lower)).ok()?
+        } else {
+            i64::try_from(weight(v, &|_| true)).ok()?
+        };
+        a.checked_add(n)
+    })
 }
 
 fn to_i64(v: u64) -> Result<i64, Error> {

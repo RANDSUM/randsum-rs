@@ -1,14 +1,14 @@
 use std::fmt;
 
-/// What kind of error a parse or roll signalled (spec Section 9.5).
+/// What kind of error a parse or roll signalled (spec Section 10.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ErrorKind {
-    /// The notation matches no die core, modifier, annotation or repeat (Section 8.3).
+    /// The notation matches no die core, modifier, annotation or repeat (Section 4.4).
     Syntax,
     /// The notation parses but breaks a rule of the specification.
     Invalid,
-    /// The notation asks for more work than a limit allows (Section 9.4).
+    /// The notation asks for more work than a limit allows (Section 10.3).
     Limit,
     /// Evaluation could not finish: Unique found no unique value, or a value overflowed.
     Evaluation,

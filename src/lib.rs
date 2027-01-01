@@ -1,6 +1,6 @@
-//! RANDSUM Dice Notation (RDN) 0.15.0 in Rust.
+//! RANDSUM Dice Notation (RDN) 1.0.0 in Rust.
 //!
-//! Written from the specification at <https://notation.randsum.dev/v/0.15.0/>
+//! Written from the specification at <https://notation.randsum.dev/v/1.0.0/>
 //! and checked by its conformance vectors.
 //!
 //! ```
@@ -22,10 +22,10 @@ pub mod random;
 
 pub use classify::{Channel, ModifierKind, Stage, Status, Verb};
 pub use error::{Error, ErrorKind};
-pub use eval::{Evaluation, ExpressionRoll, Limits, Node, NodeKind, Roll, Step, Value};
+pub use eval::{Evaluation, ExpressionRoll, Fraction, Limits, Node, NodeKind, Roll, Step, Value};
 pub use model::{
-    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Modifier, Notation, Op,
-    PoolGroup, Replacement, SortOrder,
+    BinaryOp, Condition, CustomFaces, Depth, Die, DieExpression, Expr, Function, Modifier,
+    Notation, Op, PoolGroup, Replacement, SortOrder,
 };
 
 use random::{DieSource, SystemRandom};
@@ -34,18 +34,19 @@ use random::{DieSource, SystemRandom};
 /// `tests/versions.rs` holds the docs and `spec/SOURCE` to it.
 macro_rules! spec_version {
     () => {
-        "0.15.0"
+        "1.0.0"
     };
 }
 
 /// The version of the specification this crate implements.
 pub const SPEC_VERSION: &str = spec_version!();
 
-/// This crate's conformance claim (Sections 10.6 and 10.9).
+/// This crate's conformance claim (RDN Conformance Sections C2 and C3).
 pub const CONFORMANCE: &str = concat!(
     "RDN ",
     spec_version!(),
-    " Level 4 (Full) conformant, with Records, Descriptions and Seeded"
+    " Level 4 (Full) conformant, with Records, Descriptions, Seeded, Foundry spellings,",
+    " Roll20 spellings, d20 spellings and rpg-dice-roller spellings"
 );
 
 /// Parses and validates `notation` without rolling it.
@@ -64,7 +65,7 @@ pub fn parse_with(notation: &str, limits: Limits) -> Result<Notation, Error> {
     parse::parse(notation, limits)
 }
 
-/// Parses notation carried as UTF-8 octets. Ill-formed UTF-8 is rejected, never repaired (Section 8).
+/// Parses notation carried as UTF-8 octets. Ill-formed UTF-8 is rejected, never repaired (Section 4.1).
 ///
 /// # Errors
 /// As [`parse`], and on ill-formed UTF-8.
@@ -78,7 +79,7 @@ pub fn parse_bytes(notation: &[u8]) -> Result<Notation, Error> {
 /// Rolls `notation` with [`SystemRandom`].
 ///
 /// # Errors
-/// As [`parse`], and when evaluation cannot finish (Section 9.5).
+/// As [`parse`], and when evaluation cannot finish (Section 10.4).
 pub fn roll(notation: &str) -> Result<Roll, Error> {
     roll_with(notation, &mut SystemRandom::new())
 }
@@ -97,7 +98,7 @@ impl Notation {
     /// Rolls this notation, drawing die values from `source`.
     ///
     /// # Errors
-    /// When evaluation cannot finish (Section 9.5), or `source` fails.
+    /// When evaluation cannot finish (Section 10.4), or `source` fails.
     pub fn roll_with(&self, source: &mut dyn DieSource, limits: Limits) -> Result<Roll, Error> {
         eval::evaluate(self, source, limits)
     }
