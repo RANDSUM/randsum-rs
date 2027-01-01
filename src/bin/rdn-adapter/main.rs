@@ -2,7 +2,7 @@
 //!
 //! ```sh
 //! cargo build --release --features adapter
-//! npx @randsum/notation-spec@0.10.2 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
+//! npx @randsum/notation-spec@0.10.3 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
 //! ```
 //!
 //! It reads one JSON request per line and answers each with one JSON line:

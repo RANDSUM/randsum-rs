@@ -140,7 +140,7 @@ fn every_level_is_reached() {
     )));
 }
 
-/// [10.6#12] [10.6#13] [10.6#14] [10.6#15] [10.6#16] Partial conformance is for an
+/// [10.6#12] [10.6#13] [10.6#15] [10.6#17] [10.6#16] Partial conformance is for an
 /// implementation that conforms at no level; the crate conforms at Level 4, so its
 /// claim names that level and states no partial conformance.
 #[test]

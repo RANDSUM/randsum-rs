@@ -299,7 +299,7 @@ fn untrusted_text_stays_out_of_diagnostics() {
     }
 }
 
-/// [4.2#12] What a modifier does to string faces is implementation-defined: this crate takes none.
+/// [4.2#14] A die with string faces takes no modifier.
 #[test]
 fn string_faces_take_no_modifier() {
     accepted("2d{fire,ice}");

@@ -16,7 +16,7 @@ env:
   # The @randsum/notation-spec package spec/ is synced from and conformance runs against.
   # scripts/sync-spec.sh reads it here, and tests/versions.rs checks spec/SOURCE, README.md
   # and AGENTS.md against it.
-  NOTATION_SPEC: 0.10.2
+  NOTATION_SPEC: 0.10.3
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -102,10 +102,13 @@ jobs:
 
   spec-latest:
     # Weekly early warning: the newest published spec package against this crate.
-    # Not a required check; a red run means a spec release needs work here.
+    # Not a required check; a red scheduled run opens an issue (or comments on the open one).
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write # report a red scheduled run
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -119,3 +122,17 @@ jobs:
           node-version: 22
       - run: cargo build --release --features adapter
       - run: npx --yes @randsum/notation-spec@latest --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
+      - name: Report a red run
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title='The newest @randsum/notation-spec fails this crate'
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq '.[0].number // ""')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "Still failing: $RUN_URL"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "The weekly run against @randsum/notation-spec@latest failed: $RUN_URL. Sync spec/ to the new package and fix what it finds."
+          fi

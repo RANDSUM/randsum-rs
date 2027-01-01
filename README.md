@@ -57,7 +57,7 @@ Every value is a 64-bit integer; an operand, pool value or total past that range
 ```sh
 cargo test                       # vectors, shared claim tests, coverage and this crate's own tests
 cargo build --release --features adapter
-npx @randsum/notation-spec@0.10.2 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
+npx @randsum/notation-spec@0.10.3 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
 ```
 
 - `tests/vectors.rs` replays every conformance vector.
