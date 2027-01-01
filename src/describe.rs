@@ -140,6 +140,10 @@ pub(crate) fn modifier(m: &Modifier, die: &Die, member: bool) -> String {
         None => format!("{verb} {}", maximum(false)),
     };
     let sequence = |sizes: Vec<u64>| {
+        if sizes.is_empty() {
+            // Inflation on a d100, Reduction on a d4: no size left (Table 10.3)
+            return format!("Explode {} through no other size", maximum(false));
+        }
         let names: Vec<String> = sizes.iter().map(|s| format!("d{s}")).collect();
         format!("Explode {} through {}", maximum(false), list(&names, "and"))
     };
