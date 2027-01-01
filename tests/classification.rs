@@ -89,7 +89,7 @@ fn appendix_c() {
     }
 }
 
-/// [A#1] [A#2] [A#3] [A#4] [A#5] [A#6] [A#7] [A#8] [A#9] [A#10] [A#11] [A#12] [A#13] [A#14] [A#15] [A#16]
+/// [A#2] [A#3] [A#4] [A#5] [A#6] [A#7] [A#8] [A#9] [A#10] [A#11] [A#12] [A#13] [A#14] [A#15] [A#16]
 /// [A#17] [A#18] [A#19] [A#20] [A#21] [6.3#9] [6.3#10] Appendix A's priorities are labels: the
 /// notation's order runs, whatever the labels say.
 #[test]
@@ -113,7 +113,7 @@ fn appendix_a_priorities_do_not_order_execution() {
     assert_eq!(rolled("1d6!C{>5}", &[6, 6, 2]).pool, [5, 5, 2]);
 }
 
-/// [3.2#1] [3.2#2] [3.2#3] [3.2#4] [3.6#7] [3.6#8] [3.6#9] [B#1] [B#2] [B#3] [B#4] [B#5] [B#6] [B#7]
+/// [3.2#1] [3.2#2] [3.2#3] [3.2#4] [3.6#7] [3.6#8] [3.6#9] [B#1] [B#14] [B#15] [B#4] [B#5] [B#6] [B#7]
 /// [B#9] [B#10] [B#11] [B#12] Three statuses; an alias has the facets of its primitive and rolls as its de-aliased form.
 #[test]
 fn aliases_inherit_their_primitive() {
