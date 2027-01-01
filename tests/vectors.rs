@@ -83,7 +83,7 @@ fn judge(vector: &Json) -> Option<String> {
     (!matches).then(|| format!("expected {expected:?}, got {got:?}"))
 }
 
-/// [11.3#1] [11.3#4] [11.3#5] [1.3#6] The vectors file is JSON, and each vector has an id, a notation and a category.
+/// [C4#3] [C4#4] [1.3#6] The vectors file is JSON, and each vector has an id, a notation and a category.
 #[test]
 fn the_vectors_file_holds_numbered_vectors() {
     let file = file();
@@ -100,7 +100,7 @@ fn the_vectors_file_holds_numbered_vectors() {
     }
 }
 
-/// [11.3#25] [10.6#1] [11.3#29] [11.3#30] [9.5#1] Every vector passes when its rolls are replayed.
+/// [C4#29] [C2#1] [C4#37] [C4#38] [10.4#1] Every vector passes when its rolls are replayed.
 #[test]
 fn every_vector_passes() {
     let failures: Vec<String> = file()["vectors"]
@@ -119,7 +119,7 @@ fn every_vector_passes() {
     );
 }
 
-/// [11.3#23] [10#2] [10.6#1] [10.6#5] [10.6#2] [10.6#11] [10.6#4] [10.6#6] Each level's vectors pass, so the crate claims Level 4.
+/// [C4#27] [10#2] [C2#1] [C2#5] [C2#2] [C2#3] [C2#4] [C2#6] Each level's vectors pass, so the crate claims Level 4.
 #[test]
 fn every_level_is_reached() {
     let file = file();
@@ -140,7 +140,7 @@ fn every_level_is_reached() {
     )));
 }
 
-/// [10.6#12] [10.6#13] [10.6#15] [10.6#17] [10.6#16] Partial conformance is for an
+/// [C2#8] [C2#9] [C2#13] [C2#10] [C2#12] Partial conformance is for an
 /// implementation that conforms at no level; the crate conforms at Level 4, so its
 /// claim names that level and states no partial conformance.
 #[test]
@@ -149,7 +149,7 @@ fn the_claim_is_a_level_not_partial_conformance() {
     assert!(!randsum::CONFORMANCE.contains("partially conformant"));
 }
 
-/// [10.6#8] [10.9#1] [10.9#2] [10.9#4] [10.9#14] [10.9#13] [10.9.2#2] [10.9.2#4] [10.9#6] [10.9#7] [10.9.1#2] The crate
+/// [C2#7] [C3#1] [C3#2] [C3#4] [C3#5] [C3#6] [C3.2#2] [C3.2#4] [C3#7] [C3#8] [C3.1#2] The crate
 /// claims the Records profile beside Level 4: every vector of the level that has a record
 /// is replayed and its record matches, and the adapter sends the record as JSON while
 /// [`randsum::Evaluation`] holds it as [`randsum::Node`]s and [`randsum::Step`]s.
@@ -173,13 +173,14 @@ fn the_records_profile_holds_at_level_4() {
     assert_eq!(
         randsum::CONFORMANCE,
         format!(
-            "RDN {} Level 4 (Full) conformant, with Records, Descriptions and Seeded",
+            "RDN {} Level 4 (Full) conformant, with Records, Descriptions, Seeded, Foundry spellings, \
+             Roll20 spellings, d20 spellings and rpg-dice-roller spellings",
             randsum::SPEC_VERSION
         )
     );
 }
 
-/// [11.3#6] [11.3#7] Seed values feed the die expressions in written order, and the pools join in that order.
+/// [C4#5] [C4#6] Seed values feed the die expressions in written order, and the pools join in that order.
 #[test]
 fn seeds_feed_the_die_expressions_in_order() {
     let out = support::rolled("2d6+1d8", &[3, 4, 8]);
@@ -190,7 +191,7 @@ fn seeds_feed_the_die_expressions_in_order() {
     assert_eq!(out.total, Some(15));
 }
 
-/// [11.3#8] On a Custom Faces die a value is the 1-based position of a face.
+/// [C4#7] On a Custom Faces die a value is the 1-based position of a face.
 #[test]
 fn custom_faces_replay_by_position() {
     let out = support::rolled("2d{fire,ice,lightning}", &[2, 1]);
@@ -201,7 +202,7 @@ fn custom_faces_replay_by_position() {
     assert_eq!(support::pool("d{5,7,9}", &[3]), [9]);
 }
 
-/// [11.3#9] [11.3#10] [11.3#11] [11.3#12] [11.3#13] The further rolls are one queue, drawn in turn whatever their field.
+/// [C4#9] [C4#10] [C4#11] [C4#12] [C4#13] The further rolls are one queue, drawn in turn whatever their field.
 #[test]
 fn further_rolls_are_one_queue() {
     // Vector 55: a reroll value listed in explodeRolls is drawn after the explosion.
@@ -216,7 +217,7 @@ fn further_rolls_are_one_queue() {
     assert_eq!(support::pool("3d6W", &[3, 4, 6, 6, 2]), [3, 4, 14]);
 }
 
-/// [11.3#15] [11.3#17] [11.3#18] [11.3#19] [11.3#20] [11.3#21] [11.3#22] The vector fields this suite reads.
+/// [C4#15] [C4#17] [C4#20] [C4#21] [C4#23] [C4#25] [C4#26] The vector fields this suite reads.
 #[test]
 fn vector_fields() {
     let file = file();
@@ -236,7 +237,7 @@ fn vector_fields() {
     assert_eq!(totals, [Some(6), Some(10), Some(14)]);
 }
 
-/// [11.3#26] [11.3#27] [11.3#28] Draw dice and string faces also pass unseeded: the right size, faces and distinctness.
+/// [C4#30] [C4#31] [C4#32] Draw dice and string faces also pass unseeded: the right size, faces and distinctness.
 #[test]
 fn unseeded_vectors_pass_at_random() {
     for _ in 0..200 {
@@ -254,7 +255,7 @@ fn unseeded_vectors_pass_at_random() {
     }
 }
 
-/// [11.3#3] [11.3#24] The vectors file is the one served for this version, with its schema beside it.
+/// [C4#28] The vectors file is the one served for this version, with its schema beside it.
 #[test]
 fn the_vectors_file_is_the_served_one() {
     let file = file();
@@ -269,12 +270,4 @@ fn the_vectors_file_is_the_served_one() {
         file["$schema"],
         "https://notation.randsum.dev/conformance/conformance.schema.json"
     );
-    let appendix = support::spec().split("## Appendix G").nth(1).unwrap();
-    for v in file["vectors"].as_array().unwrap() {
-        assert!(
-            appendix.contains(&format!("| {} ", v["id"])),
-            "vector {} is in Appendix G",
-            v["id"]
-        );
-    }
 }

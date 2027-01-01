@@ -61,14 +61,17 @@ fn evaluations(roll: &Roll) -> Outcome {
         .collect()
 }
 
-/// The fields every claim test may carry.
-const COMMON: [&str; 6] = [
+/// The fields every claim test may carry. `profiles` names the spelling profiles
+/// a test needs (RDN Conformance Section C3.4); this crate claims all four, so
+/// every such test is required.
+const COMMON: [&str; 7] = [
     "id",
     "kind",
     "claims",
     "conformanceLevel",
     "note",
     "notation",
+    "profiles",
 ];
 
 /// The other fields each kind of test may carry: what this file judges. Any
@@ -580,7 +583,7 @@ fn judge(test: &Json) -> Option<String> {
     }
 }
 
-/// [1.3#3] [1.3#4] [9.5#1] Every shared claim test passes.
+/// [1.3#3] [1.3#4] [10.4#1] Every shared claim test passes.
 #[test]
 fn every_shared_claim_test_passes() {
     let file = file();

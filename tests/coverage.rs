@@ -106,7 +106,12 @@ fn citations() -> BTreeMap<String, BTreeSet<String>> {
 #[test]
 fn the_registry_matches_the_vendored_spec() {
     let normalize = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let body = normalize(support::spec());
+    // The claims come from the core and from RDN Conformance.
+    let body = normalize(&format!(
+        "{}\n{}",
+        support::spec(),
+        support::read_spec("spec/conformance/v{v}.md")
+    ));
     let missing: Vec<String> = claims()
         .into_iter()
         .filter(|c| {

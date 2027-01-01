@@ -1,16 +1,16 @@
-//! An adapter for the `rdn-conformance` runner (spec Section 11.3.1).
+//! An adapter for the `rdn-conformance` runner (RDN Conformance Section C5).
 //!
 //! ```sh
 //! cargo build --release --features adapter
-//! npx @randsum/notation-spec@0.10.3 --level 4 --require-claims --descriptions --seeded -- target/release/rdn-adapter
+//! npx @randsum/notation-spec@0.12.0 --level 4 --require-claims --descriptions --seeded --spellings foundry,roll20,d20,rpg-dice-roller -- target/release/rdn-adapter
 //! ```
 //!
 //! It reads one JSON request per line and answers each with one JSON line:
-//! the pool, total and roll record (the Records profile, Section 10.9.1), each
+//! the pool, total and roll record (the Records profile, RDN Conformance Section C3.1), each
 //! evaluation of a repeat, or an error. The request's
 //! roll fields, joined in order, are replayed as the die values; a request
 //! with `"random": true` is rolled with the crate's random source instead,
-//! started from its `seed` when it has one (the Seeded profile, Section 10.9.3).
+//! started from its `seed` when it has one (the Seeded profile, RDN Conformance Section C3.3).
 
 use std::io::{self, BufRead, Write};
 
@@ -32,7 +32,7 @@ const FIELDS: [&str; 6] = [
     "sequenceRolls",
 ];
 
-/// Every field a request may carry (spec Section 11.3.1). Any other is an error,
+/// Every field a request may carry (RDN Conformance Section C5). Any other is an error,
 /// so that a protocol change shows up here instead of being ignored.
 const KNOWN: [&str; 11] = [
     "id",
@@ -223,7 +223,7 @@ fn respond(request: &Json) -> Json {
 
 /// JSON can escape an unpaired surrogate (`"\ud800"`), which no Rust string holds.
 /// Each one becomes U+FFFF, a noncharacter that notation rejects as it must reject
-/// the surrogate (Section 8).
+/// the surrogate (Section 4.1).
 fn lone_surrogates(line: &str) -> String {
     let hex = |s: &str| u16::from_str_radix(s, 16).ok();
     let escape_at = |b: &[u8], i: usize| -> Option<u16> {
@@ -275,7 +275,7 @@ fn main() -> io::Result<()> {
             Ok(request) => respond(&request),
             Err(e) => json!({ "id": null, "error": format!("the request is not JSON: {e}") }),
         };
-        // U+2028 and U+2029 end a line for some readers, so they go out escaped (11.3.1).
+        // U+2028 and U+2029 end a line for some readers, so they go out escaped (C5).
         let text = response
             .to_string()
             .replace('\u{2028}', "\\u2028")

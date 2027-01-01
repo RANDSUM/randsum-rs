@@ -28,5 +28,13 @@ cp "$from/spec/v$version.md" "$from/spec/LICENSE.md" "$root/spec/"
 cp "$from/vectors/v$version.json" "$root/spec/vectors/"
 cp "$from/claims/v$version.json" "$root/spec/claims/"
 cp "$from/lexicon/v$version.json" "$root/spec/lexicon/"
+# From RDN 1.0.0 the claims span the core and RDN Conformance, and the
+# Implementer's Guide stands beside them.
+for doc in conformance guide; do
+  if [[ -f "$from/spec/$doc/v$version.md" ]]; then
+    mkdir -p "$root/spec/$doc"
+    cp "$from/spec/$doc/v$version.md" "$root/spec/$doc/"
+  fi
+done
 echo "@randsum/notation-spec@$package (RDN $version)" > "$root/spec/SOURCE"
 echo "spec/ now matches $(cat "$root/spec/SOURCE"); run cargo test"

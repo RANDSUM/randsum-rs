@@ -1,4 +1,4 @@
-//! The roll record of the Records profile as JSON (spec Section 10.9.1). The
+//! The roll record of the Records profile as JSON (RDN Conformance Section C3.1). The
 //! adapter answers with it, and the crate's tests compare it with the spec's.
 //!
 //! Every field is mapped from the crate's own result, one by one: nothing is
@@ -55,9 +55,9 @@ fn node(n: &Node) -> Result<Json, String> {
             "left": node(left)?,
             "right": node(right)?,
         }),
-        NodeKind::MultiplyTotal { factor, operand } => json!({
-            "kind": "multiplyTotal",
-            "factor": factor,
+        NodeKind::Function { function, operand } => json!({
+            "kind": "function",
+            "name": function.name(),
             "operand": node(operand)?,
         }),
         NodeKind::Group { members, steps: s } => json!({
@@ -68,7 +68,10 @@ fn node(n: &Node) -> Result<Json, String> {
         // A kind added to the crate after this adapter: an error, not a guess.
         other => return Err(format!("the adapter cannot map the record node {other:?}")),
     };
-    out["value"] = json!(n.value);
+    out["value"] = match n.fraction {
+        Some(f) => json!({ "numerator": f.numerator, "denominator": f.denominator }),
+        None => json!(n.value),
+    };
     Ok(out)
 }
 
@@ -81,7 +84,7 @@ pub fn record(e: &Evaluation) -> Result<Json, String> {
 }
 
 /// Whether `got` holds `expected`: the members `expected` names are equal, lists
-/// item by item, and any other member is ignored (Section 11.3), as the
+/// item by item, and any other member is ignored (RDN Conformance Section C4), as the
 /// Records claim tests leave out the descriptions.
 #[allow(dead_code)]
 pub fn holds(got: &Json, expected: &Json) -> bool {

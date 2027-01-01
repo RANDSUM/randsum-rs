@@ -1,6 +1,6 @@
 //! Helpers for the tests that back the spec's claims.
 //!
-//! A test cites each claim it checks as `[6.5.2#4]` in its doc comment.
+//! A test cites each claim it checks as `[8.5.1#2]` in its doc comment.
 //! `spec/claims/v<version>.json` lists every claim of the spec, and
 //! `tests/coverage.rs` fails on any claim that no test cites.
 #![allow(dead_code)]

@@ -55,7 +55,7 @@ impl Notation {
     }
 }
 
-/// An arithmetic expression (Section 8.7).
+/// An arithmetic expression (Section 5.3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Expr {
@@ -65,7 +65,7 @@ pub enum Expr {
     Number(u64),
     /// A parenthesized expression.
     Paren(Box<Expr>),
-    /// A pool group (Section 8.10).
+    /// A pool group (Section 5.5).
     Group(PoolGroup),
     /// A unary minus.
     Negate(Box<Expr>),
@@ -78,13 +78,44 @@ pub enum Expr {
         /// The right operand.
         right: Box<Expr>,
     },
-    /// `**N`: everything written before it in its expression, times N (Section 6.7.6).
-    MultiplyTotal {
-        /// What it multiplies.
-        inner: Box<Expr>,
-        /// N.
-        factor: u64,
+    /// `floor(...)`, `ceil(...)`, `round(...)` or `abs(...)` (Section 5.4).
+    Function {
+        /// The function.
+        function: Function,
+        /// Its argument.
+        argument: Box<Expr>,
     },
+}
+
+/// A function of Section 5.4.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Function {
+    /// The greatest integer not above its argument.
+    Floor,
+    /// The least integer not below its argument.
+    Ceil,
+    /// The nearest integer, halves away from zero.
+    Round,
+    /// The absolute value.
+    Abs,
+}
+
+impl Function {
+    /// The function's name, in lowercase.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Function::Floor => "floor",
+            Function::Ceil => "ceil",
+            Function::Round => "round",
+            Function::Abs => "abs",
+        }
+    }
+
+    /// Whether `/` divides exactly within its argument (Section 5.4): all but `abs`.
+    pub const fn rounds(self) -> bool {
+        !matches!(self, Function::Abs)
+    }
 }
 
 impl Expr {
@@ -92,7 +123,7 @@ impl Expr {
         match self {
             Expr::Dice(d) => out.push(d),
             Expr::Number(_) => {}
-            Expr::Paren(e) | Expr::Negate(e) | Expr::MultiplyTotal { inner: e, .. } => {
+            Expr::Paren(e) | Expr::Negate(e) | Expr::Function { argument: e, .. } => {
                 e.collect_dice(out);
             }
             Expr::Group(g) => {
@@ -108,8 +139,8 @@ impl Expr {
     }
 }
 
-/// An arithmetic operator (Section 8.7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// An arithmetic operator (Section 5.3), or `/` within a rounding function (Section 5.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum BinaryOp {
     /// `+`.
@@ -122,6 +153,8 @@ pub enum BinaryOp {
     Divide,
     /// `%`, taking the dividend's sign.
     Remainder,
+    /// `/`, exact division, only within `floor`, `ceil` and `round`.
+    ExactDivide,
 }
 
 impl BinaryOp {
@@ -133,11 +166,12 @@ impl BinaryOp {
             BinaryOp::Multiply => "*",
             BinaryOp::Divide => "//",
             BinaryOp::Remainder => "%",
+            BinaryOp::ExactDivide => "/",
         }
     }
 }
 
-/// `{a,b,...}` and the modifiers after its closing brace (Section 8.10).
+/// `{a,b,...}` and the modifiers after its closing brace (Section 5.5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PoolGroup {
     /// The members, in written order.
@@ -157,7 +191,7 @@ pub struct DieExpression {
     pub annotation: Option<String>,
 }
 
-/// The faces of a Custom Faces die (Section 4.2).
+/// The faces of a Custom Faces die (Section 6.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CustomFaces {
     /// Every face is an integer.
@@ -166,7 +200,7 @@ pub enum CustomFaces {
     Text(Vec<String>),
 }
 
-/// A die core (Section 4).
+/// A die core (Section 6).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Die {
@@ -203,13 +237,6 @@ pub enum Die {
         /// The listed faces.
         faces: CustomFaces,
     },
-    /// `NgS`.
-    Geometric {
-        /// N.
-        quantity: u64,
-        /// S.
-        sides: u64,
-    },
     /// `NDDS`.
     Draw {
         /// N.
@@ -233,25 +260,22 @@ impl Die {
             | Die::Fate { quantity, .. }
             | Die::ZeroBias { quantity, .. }
             | Die::Custom { quantity, .. }
-            | Die::Geometric { quantity, .. }
             | Die::Draw { quantity, .. }
             | Die::Coin { quantity } => *quantity,
         }
     }
 
-    /// The die's sides when its faces run 1 to S (standard, percentile, geometric and draw dice).
+    /// The die's sides when its faces run 1 to S (standard, percentile and draw dice).
     pub fn numbered_sides(&self) -> Option<u64> {
         match self {
-            Die::Standard { sides, .. }
-            | Die::Geometric { sides, .. }
-            | Die::Draw { sides, .. } => Some(*sides),
+            Die::Standard { sides, .. } | Die::Draw { sides, .. } => Some(*sides),
             Die::Percentile { .. } => Some(100),
             _ => None,
         }
     }
 }
 
-/// A comparison operator (Section 5.1).
+/// A comparison operator (Section 7.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     /// `>N`.
@@ -264,7 +288,7 @@ pub enum Op {
     Le,
     /// `=N`.
     Eq,
-    /// `N`, whose meaning depends on the modifier (Section 5.3).
+    /// `N`, whose meaning depends on the modifier (Section 7.3).
     Bare,
 }
 
@@ -306,7 +330,7 @@ pub enum SortOrder {
     Descending,
 }
 
-/// A modifier, or Sort, as written (Section 6).
+/// A modifier, or Sort, as written (Section 8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Modifier {
@@ -360,8 +384,11 @@ pub enum Modifier {
     KeepLowest(u64),
     /// `KM` and `KMN`.
     KeepMiddle(u64),
-    /// `#{...}`.
+    /// `#{...}` with no weight.
     Count(Vec<Condition>),
+    /// `#{...}` with a weight on a condition, `*W` (Section 8.8.1): each condition
+    /// with what a die that matches it counts.
+    WeightedCount(Vec<(Condition, u64)>),
     /// `S{N}` and `S{N,B}`.
     CountSuccesses {
         /// N.
@@ -404,9 +431,10 @@ impl Modifier {
             Modifier::DropLowest(_) | Modifier::DropHighest(_) | Modifier::DropIf(_) => {
                 ModifierKind::Drop
             }
+            // A record names Keep lowest's step Keep (RDN Conformance, Section C3.1).
             Modifier::Keep(_) | Modifier::KeepLowest(_) => ModifierKind::Keep,
             Modifier::KeepMiddle(_) => ModifierKind::KeepMiddle,
-            Modifier::Count(_) => ModifierKind::Count,
+            Modifier::Count(_) | Modifier::WeightedCount(_) => ModifierKind::Count,
             Modifier::CountSuccesses { .. } => ModifierKind::CountSuccesses,
             Modifier::CountFailures(_) => ModifierKind::CountFailures,
             Modifier::SubtractFailures(_) => ModifierKind::SubtractFailures,
@@ -423,7 +451,7 @@ mod tests {
     use super::{Expr, Notation};
     use crate::error::ErrorKind;
 
-    /// The product of repeats is checked, never wrapped (Section 9.4).
+    /// The product of repeats is checked, never wrapped (Section 10.3).
     #[test]
     fn evaluations_overflow_is_an_error() {
         let n = Notation::new(Expr::Number(1), vec![1 << 32, 1 << 32]);

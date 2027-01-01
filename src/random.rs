@@ -8,7 +8,7 @@ use crate::error::Error;
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub enum Faces<'a> {
-    /// The integers `low` to `high`: standard, percentile, Fate, zero-bias and geometric dice,
+    /// The integers `low` to `high`: standard, percentile, Fate, and zero-bias dice,
     /// and the die of an explode sequence.
     Range {
         /// The lowest face.
@@ -18,7 +18,7 @@ pub enum Faces<'a> {
     },
     /// The listed faces of a Custom Faces die, numeric or not.
     Listed(usize),
-    /// What is left of a draw die's pass through its faces (Section 4.4).
+    /// What is left of a draw die's pass through its faces (Section 6.3).
     Remaining(&'a DrawPass),
 }
 
@@ -38,7 +38,7 @@ impl Faces<'_> {
     }
 }
 
-/// One pass of a draw die through its faces `1..=sides` (Section 4.4): the faces not yet drawn.
+/// One pass of a draw die through its faces `1..=sides` (Section 6.3): the faces not yet drawn.
 ///
 /// It is a sparse Fisher–Yates shuffle: the remaining faces sit at positions `0..len()`,
 /// and only positions that a draw has swapped are stored, so a draw costs the same
@@ -202,7 +202,7 @@ impl DieSource for SystemRandom {
     }
 }
 
-/// Replays fixed die values, in the order they are drawn, as the conformance vectors do (Section 11.3).
+/// Replays fixed die values, in the order they are drawn, as the conformance vectors do (RDN Conformance Section C4).
 ///
 /// A value is the face a die shows; on a Custom Faces die it is the face's 1-based position.
 #[derive(Clone, Debug)]

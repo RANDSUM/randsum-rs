@@ -1,8 +1,9 @@
-//! The sentence Table 10.3 gives for each step of a roll record (the Descriptions
-//! profile, Section 10.9.2).
+//! The sentence RDN Conformance Table C2 gives for each step of a roll record (the Descriptions
+//! profile, RDN Conformance Section C3.2).
 
 use crate::model::{Condition, CustomFaces, Depth, Die, Modifier, Op, SortOrder};
 use crate::parse::{STANDARD_SIZES, count_conditions};
+use std::fmt::Write as _;
 
 /// `n` and `word`, plural after any count but 1.
 fn counted(n: u64, one: &str, many: &str) -> String {
@@ -19,7 +20,7 @@ fn list(items: &[String], word: &str) -> String {
 }
 
 /// A condition list: `showing`, then the exact values, `N or more`, `more than N`,
-/// `N or less` and `less than N`, in that order. Conditions are alternatives (5.2),
+/// `N or less` and `less than N`, in that order. Conditions are alternatives (7.2),
 /// so an operator written twice reads as its wider bound: `{>4,>2}` is `more than 2`
 /// (RDN 0.13.0 rev. 2).
 fn showing(conditions: &[Condition]) -> String {
@@ -99,12 +100,6 @@ pub(crate) fn rolled(die: &Die) -> String {
             )
         }
         Die::Coin { quantity } => format!("Flip {}", counted(*quantity, "coin", "coins")),
-        Die::Geometric { quantity, sides } => {
-            format!(
-                "Roll {quantity} geometric {sides}-sided {}",
-                noun(*quantity)
-            )
-        }
         Die::Draw { quantity, sides } => format!(
             "Draw {} from 1 to {sides} without replacement",
             counted(*quantity, "value", "values")
@@ -141,7 +136,7 @@ pub(crate) fn modifier(m: &Modifier, die: &Die, member: bool) -> String {
     };
     let sequence = |sizes: Vec<u64>| {
         if sizes.is_empty() {
-            // Inflation on a d100, Reduction on a d4: no size left (Table 10.3)
+            // Inflation on a d100, Reduction on a d4: no size left (RDN Conformance Section C3.2)
             return format!("Explode {} through no other size", maximum(false));
         }
         let names: Vec<String> = sizes.iter().map(|s| format!("d{s}")).collect();
@@ -150,7 +145,7 @@ pub(crate) fn modifier(m: &Modifier, die: &Die, member: bool) -> String {
     let sides = die.numbered_sides().unwrap_or(0);
     match m {
         Modifier::Cap(conditions) => {
-            // A bound written twice reads once, as the one that holds (10.9.2):
+            // A bound written twice reads once, as the one that holds (C3.2):
             // the least upper bound and the greatest lower bound.
             let upper = conditions
                 .iter()
@@ -235,13 +230,16 @@ pub(crate) fn modifier(m: &Modifier, die: &Die, member: bool) -> String {
             ranked(*k, one, many),
             ranked(*k, one, many)
         ),
-        Modifier::Count(_) | Modifier::CountSuccesses { .. } | Modifier::CountFailures(_) => {
+        Modifier::Count(_)
+        | Modifier::WeightedCount(_)
+        | Modifier::CountSuccesses { .. }
+        | Modifier::CountFailures(_) => {
             let conditions = count_conditions(m);
             let upper = conditions.iter().any(|c| matches!(c.op, Op::Gt | Op::Ge));
             let (lower, rest): (Vec<Condition>, Vec<Condition>) = conditions
                 .iter()
                 .partition(|c| matches!(c.op, Op::Lt | Op::Le));
-            if upper && !lower.is_empty() {
+            let mut text = if upper && !lower.is_empty() {
                 format!(
                     "Count {many} {}, less {many} {}",
                     showing(&rest),
@@ -249,7 +247,26 @@ pub(crate) fn modifier(m: &Modifier, die: &Die, member: bool) -> String {
                 )
             } else {
                 format!("Count {many} {}", showing(&conditions))
+            };
+            // Each weight above 1, in ascending order, with its conditions (C3.2).
+            if let Modifier::WeightedCount(weighted) = m {
+                let mut weights: Vec<u64> = weighted
+                    .iter()
+                    .map(|&(_, w)| w)
+                    .filter(|&w| w > 1)
+                    .collect();
+                weights.sort_unstable();
+                weights.dedup();
+                for w in weights {
+                    let of: Vec<Condition> = weighted
+                        .iter()
+                        .filter(|&&(_, x)| x == w)
+                        .map(|&(c, _)| c)
+                        .collect();
+                    let _ = write!(text, ", {many} {} counting {w} each", showing(&of));
+                }
             }
+            text
         }
         Modifier::SubtractFailures(c) => format!("Subtract {many} {} from the total", showing(c)),
         Modifier::DeductFailures(c) => format!("Count each {one} {} as -1", showing(c)),

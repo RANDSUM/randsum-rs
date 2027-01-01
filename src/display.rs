@@ -1,4 +1,4 @@
-//! The canonical form (Section 10.8): RDN forms, in written order.
+//! The canonical form (Section 11.6): RDN forms, in written order.
 
 use std::fmt::{self, Write};
 
@@ -45,7 +45,6 @@ impl fmt::Display for Die {
             Die::Fate { extent: 1, .. } => write!(f, "{q}dF"),
             Die::Fate { extent, .. } => write!(f, "{q}dF.{extent}"),
             Die::ZeroBias { sides, .. } => write!(f, "{q}z{sides}"),
-            Die::Geometric { sides, .. } => write!(f, "{q}g{sides}"),
             Die::Draw { sides, .. } => write!(f, "{q}DD{sides}"),
             Die::Coin { .. } => write!(f, "{q}dc"),
             Die::Custom { faces, .. } => {
@@ -142,6 +141,19 @@ impl fmt::Display for Modifier {
                 f.write_char('#')?;
                 conditions(f, c)
             }
+            Modifier::WeightedCount(c) => {
+                f.write_str("#{")?;
+                for (i, (c, w)) in c.iter().enumerate() {
+                    if i > 0 {
+                        f.write_char(',')?;
+                    }
+                    write!(f, "{}{}", op(c.op), c.value)?;
+                    if *w != 1 {
+                        write!(f, "*{w}")?;
+                    }
+                }
+                f.write_char('}')
+            }
             Modifier::CountSuccesses {
                 at_least,
                 botch: None,
@@ -187,7 +199,7 @@ impl fmt::Display for Expr {
             Expr::Number(n) => write!(f, "{n}"),
             Expr::Paren(e) => write!(f, "({e})"),
             Expr::Negate(e) => write!(f, "-{e}"),
-            Expr::MultiplyTotal { inner, factor } => write!(f, "{inner}**{factor}"),
+            Expr::Function { function, argument } => write!(f, "{}({argument})", function.name()),
             Expr::Binary { op, left, right } => {
                 write!(f, "{left}{}{right}", op.symbol())
             }
